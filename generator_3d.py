@@ -41,7 +41,7 @@ def effective_charge_refine(inputs) -> int:
     """
     user_level = getattr(inputs, "charge_refinement_level", 0)
     shape = getattr(inputs, "charge_shape", "")
-    if shape not in ("Sphere", "Cylinder"):
+    if shape not in ("Sphere", "Hemisphere", "Cylinder"):
         return user_level  # Cuboid uses boxToCell – mesh resolution less critical
 
     cell_size = getattr(inputs, "cell_size", 0.5)
@@ -53,6 +53,8 @@ def effective_charge_refine(inputs) -> int:
 
     if shape == "Sphere":
         charge_radius = ((3.0 * vol) / (4.0 * math.pi)) ** (1.0 / 3.0)
+    elif shape == "Hemisphere":
+        charge_radius = ((3.0 * vol) / (2.0 * math.pi)) ** (1.0 / 3.0)
     else:  # Cylinder
         charge_radius = getattr(inputs, "cylinder_radius", 0) or 0.05
         if charge_radius <= 0:
@@ -81,7 +83,7 @@ def check_coarse_mesh_would_fail(inputs) -> Optional[str]:
     if startup_refine:
         return None
     shape = getattr(inputs, "charge_shape", "")
-    if shape not in ("Sphere", "Cylinder"):
+    if shape not in ("Sphere", "Hemisphere", "Cylinder"):
         return None
     cell_size = max(1e-9, getattr(inputs, "cell_size", 0.5))
     mass_kg = getattr(inputs, "mass_kg", 1.0)
@@ -89,6 +91,9 @@ def check_coarse_mesh_would_fail(inputs) -> Optional[str]:
     if shape == "Sphere":
         vol = mass_kg / max(1e-9, rho)
         charge_radius = ((3.0 * vol) / (4.0 * math.pi)) ** (1.0 / 3.0)
+    elif shape == "Hemisphere":
+        vol = mass_kg / max(1e-9, rho)
+        charge_radius = ((3.0 * vol) / (2.0 * math.pi)) ** (1.0 / 3.0)
     else:
         charge_radius = getattr(inputs, "cylinder_radius", 0) or 0.05
     if charge_radius <= 0:
@@ -258,7 +263,7 @@ def _charge_radius_for_capture(inputs, dims: Dict[str, float]) -> float:
     """Effective charge radius [m] used for startup capture criterion (cell center inside region).
     Sphere: geometric radius. Cylinder: radius (radial extent). Cuboid: not used for startup split."""
     shape = getattr(inputs, "charge_shape", "")
-    if shape == "Sphere":
+    if shape in ("Sphere", "Hemisphere"):
         return float(dims.get("radius", 0.05))
     if shape == "Cylinder":
         return float(dims.get("radius", 0.05))
@@ -304,7 +309,7 @@ def compute_startup_refinement_split(
         "startup_refinement_capped": False,
     }
 
-    if shape not in ("Sphere", "Cylinder") or target_inside_level <= 0 or charge_radius <= 0:
+    if shape not in ("Sphere", "Hemisphere", "Cylinder") or target_inside_level <= 0 or charge_radius <= 0:
         out["remaining_inside_levels"] = target_inside_level
         return out
 
@@ -1026,6 +1031,10 @@ class Generator3D(BaseGenerator):
                 # capture/charge stages → use_charge_interior_refinement=False
                 # ensures Allrun runs ``setRefinedFields`` (not ``-noRefine``).
                 use_charge_interior_refinement=False,
+                set_refined_no_refine=(
+                    init_plan.uses_set_refined_fields
+                    and not init_plan.performs_internal_refinement
+                ),
                 inside_levels=int(init_plan.seed_effective),
                 capture_levels=0,
                 charge_levels=0,
@@ -1455,6 +1464,35 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
                 f"    chargeRefineOuter {{ type searchableSphere; centre ({cx:.6g} {cy:.6g} {cz:.6g}); "
                 f"radius {outer_r:.6g}; }}\n"
             )
+        if shape == "Hemisphere":
+            from physical_charge_geometry import hemisphere_ground_face
+
+            radius = float(dims.get("radius", 0.05))
+            _face, normal = hemisphere_ground_face(inputs)
+            centre = (cx, cy, cz)
+            box_min = [cx, cy, cz]
+            box_max = [cx, cy, cz]
+            for axis, component in enumerate(normal):
+                if component > 0.5:
+                    box_max[axis] = centre[axis] + radius + extent_m
+                elif component < -0.5:
+                    box_min[axis] = centre[axis] - radius - extent_m
+                else:
+                    box_min[axis] = centre[axis] - radius - extent_m
+                    box_max[axis] = centre[axis] + radius + extent_m
+            self._last_transition_region_meta["transition_shape"] = "hemisphere_box"
+            self._last_transition_region_meta["ground_normal"] = list(normal)
+            self._last_transition_region_meta["physical_charge_radius_m"] = radius
+            self._last_transition_region_meta["snappy_type"] = "searchableBox"
+            self._last_transition_region_meta["box_min"] = box_min
+            self._last_transition_region_meta["box_max"] = box_max
+            return (
+                "    chargeRefineOuter {\n"
+                "        type searchableBox;\n"
+                f"        min ({box_min[0]:.6g} {box_min[1]:.6g} {box_min[2]:.6g});\n"
+                f"        max ({box_max[0]:.6g} {box_max[1]:.6g} {box_max[2]:.6g});\n"
+                "    }\n"
+            )
         if shape == "Cylinder":
             r = float(dims.get("radius", 0.05))
             length = float(dims.get("length", 0.1))
@@ -1849,6 +1887,32 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
         half_extent_axis: Optional[float] = None,
     ) -> None:
         """Validate charge position: do NOT adjust. Record if charge is outside domain for Info panel."""
+        if getattr(inputs, "charge_shape", "") == "Hemisphere":
+            from physical_charge_geometry import hemisphere_ground_face
+
+            _face, normal = hemisphere_ground_face(inputs)
+            cx, cy, cz = inputs.charge_center
+            min_x, min_y, min_z = inputs.min_point
+            max_x, max_y, max_z = inputs.max_point
+            # The ground face is the support plane. Extent opposite the inward
+            # normal is outside the domain by construction and is not a clip.
+            samples = []
+            for axis, component in enumerate(normal):
+                centre = (cx, cy, cz)[axis]
+                low, high = (min_x, min_y, min_z)[axis], (max_x, max_y, max_z)[axis]
+                if component > 0.5:
+                    samples.append(centre + charge_radius <= high + 1e-8)
+                elif component < -0.5:
+                    samples.append(centre - charge_radius >= low - 1e-8)
+                else:
+                    samples.append(centre - charge_radius >= low - 1e-8 and centre + charge_radius <= high + 1e-8)
+            if not all(samples):
+                self._charge_clipped_by_domain = True
+                self._charge_warnings.append(
+                    "The hemisphere does not fit inside the domain on the reflecting side of its ground face."
+                )
+            return
+
         cx, cy, cz = inputs.charge_center
         min_x, min_y, min_z = inputs.min_point
         max_x, max_y, max_z = inputs.max_point
@@ -2238,12 +2302,12 @@ regions ( );
             charge_refine = max(0, min(8, int(build_initialization_plan(inputs).seed_effective)))
         self._last_charge_refinement_dict_level = int(charge_refine)
         apply_refine_in_region = charge_refine > 0
-        use_refined = charge_refine > 0 and inputs.charge_shape in ("Sphere", "Cylinder")
+        use_refined = charge_refine > 0 and inputs.charge_shape in ("Sphere", "Hemisphere", "Cylinder")
         rho = inputs.rho_charge if inputs.rho_charge > 0 else 1600.0
         mass = inputs.mass_kg  # Always user mass; never inflate
 
         if override_charge_refinement_level is None:
-            if inputs.charge_shape in ("Sphere", "Cylinder"):
+            if inputs.charge_shape in ("Sphere", "Hemisphere", "Cylinder"):
                 charge_radius = dims.get("radius", 0.1)
                 half_l = None
                 if inputs.charge_shape == "Cylinder":
@@ -2266,7 +2330,34 @@ regions ( );
         # Charge capture region (setFieldsDict keyword ``backup``): minimal search volume so
         # setRefinedFields can seed mass on a coarse base mesh. Independent of snappy outer
         # transition (outside_extent / bubble_radius_factor auto) — see _resolve_transition_outside_extent_m.
-        if use_refined and inputs.charge_shape == "Sphere":
+        if inputs.charge_shape == "Hemisphere":
+            from physical_charge_geometry import hemisphere_ground_face
+
+            r = dims["radius"]
+            _face, normal = hemisphere_ground_face(inputs)
+            normal_text = " ".join(f"{component:.12g}" for component in normal)
+            ref_part = (
+                f"        refineInternal yes;\n        level {charge_refine};\n"
+                if apply_refine_in_region
+                else ""
+            )
+            backup_radius, cap_report = resolve_charge_capture_radius_m(inputs, r)
+            self._last_charge_capture_meta = cap_report.as_json_dict()
+            for warning in cap_report.warnings:
+                self._charge_warnings.append(warning)
+            region_str = (
+                "hemisphericalMassToCell\n    {\n"
+                f"        rho {rho:.6g};\n        mass {mass:.6g};\n"
+                f"        centre ({cx} {cy} {cz});\n"
+                f"        normal ({normal_text});\n"
+                "        backup\n        {\n"
+                f"            centre ({cx} {cy} {cz});\n"
+                f"            radius {backup_radius:.6g};\n"
+                f"            normal ({normal_text});\n"
+                "        }\n"
+                f"{ref_part}        fieldValues ( volScalarFieldValue alpha.c4 1 );\n    }}"
+            )
+        elif use_refined and inputs.charge_shape == "Sphere":
             r = dims["radius"]
             ref_part = f"        refineInternal yes;\n        level {charge_refine};\n        " if apply_refine_in_region else ""
             backup_radius, cap_report = resolve_charge_capture_radius_m(inputs, r)
@@ -3344,7 +3435,13 @@ echo "internalPatch preflight: OK"
             "ignition_radius": float(ign_r),
             "run_ignition_check": run_ignition_check,
         }
-        if inputs.charge_shape == "Sphere":
+        if inputs.charge_shape == "Hemisphere":
+            from physical_charge_geometry import hemisphere_ground_face
+
+            _face, normal = hemisphere_ground_face(inputs)
+            region["radius"] = float(dims.get("radius", 0.05))
+            region["normal"] = [float(component) for component in normal]
+        elif inputs.charge_shape == "Sphere":
             region["radius"] = float(dims.get("radius", 0.05))
         elif inputs.charge_shape == "Cylinder":
             region["radius"] = float(dims.get("radius", 0.05))
@@ -3495,6 +3592,13 @@ def parse_vector_field(path):
 def point_in_region(x, y, z, region):
     shape = region.get("shape", "Sphere")
     cx, cy, cz = region["center"][0], region["center"][1], region["center"][2]
+    if shape == "Hemisphere":
+        r = region["radius"]
+        n = region.get("normal", [0, 0, 1])
+        dx, dy, dz = x - cx, y - cy, z - cz
+        if dx * n[0] + dy * n[1] + dz * n[2] < -1e-8:
+            return False
+        return dx * dx + dy * dy + dz * dz <= r * r * 1.0001
     if shape == "Sphere":
         r = region["radius"]
         return (x - cx)**2 + (y - cy)**2 + (z - cz)**2 <= r * r * 1.0001

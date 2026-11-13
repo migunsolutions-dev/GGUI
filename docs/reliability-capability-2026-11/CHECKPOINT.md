@@ -56,8 +56,10 @@ Hemisphere, Sphere, and Cylinder share Ideal-Gas and JWL. The reconstruction cas
 
 ## Next action
 
-- A–E are recorded in `STAGE2.md`, with the 13 Nov audit. Interval 3 and the current startup defaults stay. Do not start F.
-- `hemi_ref_L4` stays the finished 100 µs reconstruction. `hemi_ref_L4_inspect` stays stopped at `4.107363455e-05` with `stopAt writeNow`. The six `hemi_ivrep_*` cases are the interval repeats. Do not rerun them.
-- `beginUnrefine` is not a default. The late 84.8 MPa pulse is unresolved, so the gauge comparison does not show that the delay is unnecessary. The density-residual threshold is exhausted on this charge; that is not a solved coarsening capability. Saved sectors do not show front coverage between updates. Interval 12 is faster and changes the gauge peaks, so it is not a default. The pressure floor was not edited.
-- The AMR restart crash stays closed. The October signal 11 is still the paused Stage 1 item. Do not resume the Stage 1 tab walk.
-- Do not run the next check until it is requested. It is one fixed 320 by 320 mesh of this same charge to 40 µs, scored on the existing gauges against the interval-3 result. One finer AMR mesh would not establish convergence or which solution is right. A second fixed mesh, then one domain or mass change, comes only after that reference. The cost is one serial run and was not measured; it should exceed the 363–388 s interval-3 clock.
+- The 13 Nov audit and the hemisphere clip are in `STAGE2.md`. Interval 3 and the startup defaults stay. The fixed-mesh convergence run was not started.
+- General 3D now has Hemisphere. The centre must lie on one reflecting face. `hemisphericalMassToCell` drops cells on the negative side of that face. 2D dictionaries are unchanged.
+- `hemi_ref_L4` stays the finished 100 µs reconstruction. `hemi_ref_L4_inspect` stays stopped at `4.107363455e-05` with `stopAt writeNow`. The six `hemi_ivrep_*` cases stay as the interval repeats. Do not rerun them.
+- New check cases, separate from those, are `hemi3d_ground_clip`, `hemi3d_clip_probe`, and `hemi2d_clip_check`.
+- `beginUnrefine` is not a default. The 84.8 MPa pulse is unresolved. The density-residual threshold is exhausted on the tested charge; that is not a solved coarsening capability. Saved sectors do not show coverage between updates. Impulse through 40 µs is truncated.
+- The AMR restart crash stays closed. The October signal 11 is still the paused Stage 1 item.
+- The smallest remaining check, only if the new shape needs the same run coverage as the 3D sphere, is one short hemisphere init through the visible window: interrupt, resume, and a time change. It was not run. Do not open an indicator sweep or the deferred 320 by 320 reference unless that comparison is requested.

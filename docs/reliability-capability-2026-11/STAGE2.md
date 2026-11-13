@@ -435,15 +435,84 @@ All nine cases share one `phaseProperties`, one `fvSchemes`, and one `fvSolution
 | C. Full-front transition | Saved-time sectors only. One cell of each level on ground, axis, and mid-angle at those writes. Between-update coverage was not measured. No setting change |
 | D. Interval 12, three repeats against three interval-3 repeats | Done. Only the adaptation interval differs inside the six. Faster, and a systematically different pressure. The repeats reproduce the earlier 40 µs combined-front numbers. Not a default and not a reference |
 | E. Pressure floor | Done. Explains the zeros. Does not set the refine mark. Equation of state unchanged |
-| F. 3D hemisphere clip | NOT STARTED. Not part of this close-out |
+| F. 3D hemisphere clip | Done for a centre on one reflecting face. See the hemisphere-clip section. Coarse init only |
 | AMR restart crash | Done earlier. Not reopened |
 | GPU | Feasibility only. No port |
 | Stage 1 October signal 11 | Still paused. Not this crash |
 
 ## Next action — not launched
 
-Do not start F. Do not rerun the six `hemi_ivrep_*` cases. Do not start the reference below until it is requested.
+The hemisphere clip below supersedes the pause on F. Do not rerun the six `hemi_ivrep_*` cases. The fixed-mesh reference below was not started.
 
 One finer AMR mesh would not say which solution is right, and it would not establish convergence. The smallest reference reuses the interval-3 result, which `hemi_ref_L4` and the three interval-3 repeats already agree on, and adds one fixed mesh of this same 1 kg hemisphere at the current finest spacing. The domain is 20 h0 on a side and that spacing is h0/16, so the mesh is 320 by 320, about 102400 cells, run once to 40 µs and scored on the same 66 gauges for peak and truncated impulse. The interval-3 runs peaked at 73750 cells and spent their early time on a few thousand, with a solver clock of 363–388 s. The fixed mesh carries the full count from the start, so it should cost more than one of those runs. That cost was not measured. This one comparison removes adaptation as a variable. It does not by itself prove convergence.
 
 The convergence step after that, still one run, is a second fixed mesh one level finer or one level coarser, scored the same way. Only after those two fixed meshes and the existing AMR result agree closely enough to use is a generalization worth doing: one run, one change, either the 4D domain or one other charge mass, at the reference spacing. Not a sweep.
+
+## Coverage and AMR policy — 13 Nov, after the hemisphere clip
+
+The fixed-mesh convergence run proposed above was not started. This batch maps the exposed workflows, keeps the runtime AMR defaults, and adds the 3D hemisphere half-space that the installed selector did not provide.
+
+### What is exposed
+
+| Path | State |
+| --- | --- |
+| Cylindrical 2D, Sphere / Hemisphere / Cylinder, JWL and Ideal-Gas, fixed and dynamic | Supported. Hemisphere and Ideal-Gas dictionaries were checked again. A level-1 JWL hemisphere initialized in `hemi2d_clip_check` |
+| General 3D, Sphere / Cylinder / Cuboid, JWL | Supported before this batch. Not re-run here |
+| General 3D, Hemisphere, JWL, centre on one reflecting face | Added in this batch. Fixed and seeded dictionaries are tested. A fixed init ran |
+| General 3D Ideal-Gas direct burst | Not a 3D source path. Not added |
+| Partial-cell | 2D fixed Direct Charge only. Not AMR, not 3D |
+| From 1D remap | Separate path. Hemisphere was not added to it |
+| GPU, Stage 3 | Not in this batch |
+
+### Mesh lifecycle, and who owns it
+
+GGUI chooses the shape, mass, density, energy, levels, thresholds, interval, buffers, and whether balancing is on. The generators write `blockMeshDict`, `setFieldsDict`, `dynamicMeshDict`, and the Allrun command. blastFoam owns the selection and the refinement.
+
+Base mesh: `blockMesh`. 2D is a 10° wedge with the ground at height 0. 3D is a box; each face is a wall when the GUI says Reflecting.
+
+Charge: JWL dynamic startup uses `sphericalMassToCell`, `hemisphericalMassToCell`, or `cylindericalMassToCell` inside `setRefinedFields`. Fixed 2D uses `sphereToCell` or `cylinderToCell` inside `setFields`, and the wedge supplies the missing half of a hemisphere. Fixed 3D hemisphere uses `setRefinedFields -noRefine` so the blast selector runs without refining. Ideal-Gas writes density and pressure directly and does not seed an explosive fraction.
+
+Startup refinement marks the selected cells and then `nBufferLayers` extra neighbour layers at the charge level. The hex refiner also requires a one-level jump, so levels 3, 2, and 1 appear outside that shell. The `backup` radius is used only when the physical selector finds no cells. On `hemi_ref_L4` the charge is about 10 base cells across, so the backup did not create the fine shell.
+
+Runtime: `densityGradient` on `rho`, interval 3, thresholds 0.1/0.1, runtime buffer 2. `beginUnrefine` is optional and off. Balancing is off unless the user turns it on. Restart after the stale-`tetBasePtIs` fix stays closed and was not reopened.
+
+### Charge shell versus the later cell count
+
+On the level-4 hemisphere the charge radius is 5.0 h0. Level-4 centres reach 5.76 h0. 5045 of the 6464 level-4 cells are inside the charge, so 1419 are outside it. Startup `nBufferLayers` is 5. The refiner extends the refine mark by that many neighbours at the current cell size, which accounts for a shell of that order. The cascade beyond it is the required 2:1 join, about one cell of each lower level. That shell is real and is not the 73324 cells at 40 µs. Those are the runtime indicator, which still marks the wake: at 40 µs, 99% of the cells behind the front have a residual above 0.1, and the front median is below the wake median.
+
+### Decision
+
+Retain `densityGradient`, interval 3, thresholds 0.1/0.1, startup buffer 5, runtime buffer 2, and no default `beginUnrefine`.
+
+`hemi_hold_band` showed that raising the unrefine threshold removes the charge. `beginUnrefine` keeps the startup seed, but the 40 µs comparison did not show a consistent gauge benefit, and the 84.8 MPa pulse is still unexplained. Interval 12 is faster and changes the peaks. Neither is a reference. A radial “behind the front” rule was not added: the residual does not separate the wake from the front, and a distance rule would be wrong for a reflected or non-spherical wave. The other installed estimators (`scaledDelta`, `Lohner`, `fieldValue`, `delta`, `multicomponent`) were not given a GUI path. Switching to one of them without a comparison would be a new sweep.
+
+The change that was required is the 3D hemisphere. `hemisphericalMassToCell` built the hemisphere radius and then selected the full ball. It now drops cells whose centres lie on the negative side of the ground normal. The default normal is `(0 1 0)`, which is the 2D ground. The 2D dictionary still does not write a normal. General 3D writes the inward normal of the one reflecting face the centre lies on, in both the region and the backup. A centre in the interior, or on an edge or corner, is rejected instead of being filled as a sphere. The outer snappy band, when the user turns it on, is the hemisphere’s box rather than a sphere that crosses the ground. Density, specific energy, the activation-radius formula, and the production JWL selection were not changed.
+
+### Verification
+
+`test_hemisphere_3d.py` checks the face rule, the fixed and seeded dictionaries, the box-shaped outer band, and save/reopen. The existing 2D hemisphere dictionary tests still pass. An offscreen 3D page lists Hemisphere, shows the hemisphere radius, rejects the default centre because it is not on one face, and accepts a centre on reflecting `minZ`.
+
+`Work\_ggui_stage2\hemi3d_ground_clip` is the GUI-legal fixed case: centre on `minZ`, domain from 0 to 0.4 m, cell 0.05 m. `setRefinedFields -noRefine` selected 4 cells, volume 0.0005 m³, mass 0.815 kg at 1630 kg/m³. The 18.5% gap is the whole-cell stair step on this coarse mesh. Density was not rescaled.
+
+`Work\_ggui_stage2\hemi3d_clip_probe` is not a GUI-legal setup. The centre was moved to `(0.2 0.2 0.2)` inside the same box, with normal `(0 0 1)`, to see the clip where cells exist on both sides. The ball of this radius contains 8 cell centres. The selector kept 4, all at z = 0.225 m, and none below the plane. Mass is again 0.815 kg, not two hemispheres.
+
+`Work\_ggui_stage2\hemi2d_clip_check` is a level-1 axisymmetric hemisphere. The dictionary has `hemisphericalMassToCell` and no `normal`. The final reported full-charge volume is 0.0006438 m³, mass 1.049 kg at 1630 kg/m³, inside the 10% mass warning. The mesh was refined from 256 to 448 cells. This does not repeat the level-4 reconstruction.
+
+`libblastFiniteVolume.so` was rebuilt for the clip. The preserved `hemi_ref_L4`, `hemi_ref_L4_inspect`, and `hemi_ivrep_*` cases were not rerun.
+
+Interrupt, resume, and a live time-slider check of the new 3D shape were not exercised. Earlier 3D sphere coverage of those actions is unchanged and is not evidence for the hemisphere.
+
+## Task matrix — 13 Nov, hemisphere clip
+
+| Item | State |
+| --- | --- |
+| Runtime AMR defaults | Retained. Interval 3, thresholds 0.1, no `beginUnrefine` |
+| Coarsening behind an arbitrary front | Not solved. The density-residual threshold is exhausted on the tested charge |
+| Startup fine shell outside the charge | Explained as the startup buffer plus the 2:1 cascade. Not the source of the 40 µs cell count. Buffer defaults unchanged |
+| 3D hemisphere half-space | Implemented for a centre on one reflecting face. Coarse init checked. Mass error on that mesh is the stair step |
+| 2D hemisphere | Preserved. Level-1 init still uses the old dictionary shape |
+| 84.8 MPa keep-seed pulse | Recorded. Cause unresolved |
+| Impulse through 40 µs | Truncated. Not the full positive phase |
+| Saved-time front coverage | Does not prove the front between adaptations |
+| One finer mesh | Not a convergence proof. The deferred fixed-mesh reference was not started |
+| Finer 3D mass check, interrupt/resume of the new shape | Not started |

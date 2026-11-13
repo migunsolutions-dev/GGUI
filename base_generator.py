@@ -175,6 +175,7 @@ class BaseGenerator:
         charge_region_empty_message: Optional[str] = None,
         placement_use_setfields: bool = False,
         fast_run_mode: bool = True,
+        set_refined_no_refine: bool = False,
         use_ig_source_check: bool = False,
         ig_source_check_p_atm: float = 101325.0,
         alpha_check_script: Optional[str] = None,
@@ -313,7 +314,11 @@ bash ./check_alpha_c4.sh || exit 1
 setFields > log.setFields 2>&1
 """
                 else:
-                    set_refined_cmd = "setRefinedFields -noRefine" if use_charge_interior_refinement else "setRefinedFields"
+                    set_refined_cmd = (
+                        "setRefinedFields -noRefine"
+                        if use_charge_interior_refinement or set_refined_no_refine
+                        else "setRefinedFields"
+                    )
                     init_fields_block = f"""
 # 7. Initialize Fields (setRefinedFields: charge region placement only)
 {set_refined_cmd} > log.setRefinedFields 2>&1

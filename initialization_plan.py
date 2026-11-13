@@ -104,6 +104,22 @@ def build_initialization_plan(inputs: Any) -> InitializationPlan:
     remap = bool(getattr(inputs, "remap_enabled", False))
     dyn = effective_dyn_refine_enabled(inputs)
 
+    hemisphere_fixed = shape == "Hemisphere" and (
+        not dyn or mode == SEED_MODE_OFF or seed_plan.level_effective <= 0
+    )
+    if hemisphere_fixed and not remap:
+        return InitializationPlan(
+            command="setRefinedFields -noRefine",
+            uses_set_refined_fields=True,
+            performs_internal_refinement=False,
+            seed_requested=requested,
+            seed_effective=0,
+            reason=(
+                "a fixed or unseeded hemisphere uses the half-space mass selector "
+                "without startup refinement"
+            ),
+            seed_mode=mode,
+        )
     if remap:
         return InitializationPlan(
             command="remap_radial.py",
@@ -135,7 +151,7 @@ def build_initialization_plan(inputs: Any) -> InitializationPlan:
             reason=seed_plan.reason if mode == SEED_MODE_OFF else "effective internal charge seed level is zero",
             seed_mode=mode,
         )
-    if shape not in ("Sphere", "Cylinder", "Cuboid"):
+    if shape not in ("Sphere", "Hemisphere", "Cylinder", "Cuboid"):
         raise ValueError(f"Unsupported 3D charge shape for initialization: {shape}")
     return InitializationPlan(
         command="setRefinedFields",

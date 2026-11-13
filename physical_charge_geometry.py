@@ -10,7 +10,7 @@ import math
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Dict, Optional, Tuple
 
-SUPPORTED_SHAPES = ("Sphere", "Cylinder", "Cuboid")
+SUPPORTED_SHAPES = ("Sphere", "Hemisphere", "Cylinder", "Cuboid")
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ class PhysicalChargeGeometry:
     def to_dims_dict(self) -> Dict[str, float]:
         """Generator / seed-plan dims dict."""
         s = self.shape
-        if s == "Sphere":
+        if s in ("Sphere", "Hemisphere"):
             return {"radius": self.radius_m}
         if s == "Cuboid":
             if self.length_box_m > 0 and self.width_m > 0 and self.height_m > 0:
@@ -90,6 +90,19 @@ def physical_charge_geometry(inputs: Any) -> PhysicalChargeGeometry:
             volume_m3=vol,
             radius_m=r,
             authoritative="mass_rho_sphere",
+            d_min_m=max(2.0 * r, 1e-12),
+            d_min_name="diameter",
+        )
+
+    if shape == "Hemisphere":
+        # V = (2/3) π R³, so R = (3M / (2 π ρ))^(1/3). This is the full
+        # hemisphere, not the wedge sector and not a full sphere.
+        r = (3.0 * vol / (2.0 * math.pi)) ** (1.0 / 3.0)
+        return PhysicalChargeGeometry(
+            shape=shape,
+            volume_m3=vol,
+            radius_m=r,
+            authoritative="mass_rho_hemisphere",
             d_min_m=max(2.0 * r, 1e-12),
             d_min_name="diameter",
         )
@@ -332,3 +345,48 @@ def format_searchable_outer_geometry(geom: Dict[str, Any]) -> str:
     raise ValueError(
         f"Unsupported or incomplete imported chargeRefineOuter geometry type {gtype!r}"
     )
+
+
+_GROUND_FACES = (
+    ("minX", 0, True, (1.0, 0.0, 0.0)),
+    ("maxX", 0, False, (-1.0, 0.0, 0.0)),
+    ("minY", 1, True, (0.0, 1.0, 0.0)),
+    ("maxY", 1, False, (0.0, -1.0, 0.0)),
+    ("minZ", 2, True, (0.0, 0.0, 1.0)),
+    ("maxZ", 2, False, (0.0, 0.0, -1.0)),
+)
+
+
+def hemisphere_ground_face(inputs: Any) -> Tuple[str, Tuple[float, float, float]]:
+    """The one domain face a 3D hemisphere rests on, and its inward normal.
+
+    The centre must lie on exactly one face. That face must be Reflecting.
+    The normal points into the domain. A centre in the interior, or on an
+    edge or corner, is rejected rather than filled as a full sphere.
+    """
+    centre = getattr(inputs, "charge_center", None)
+    origin = getattr(inputs, "min_point", None)
+    far = getattr(inputs, "max_point", None)
+    if centre is None or origin is None or far is None or len(centre) < 3:
+        raise ValueError("A hemisphere needs a charge centre and a domain box.")
+    centre_v = tuple(float(v) for v in centre[:3])
+    origin_v = tuple(float(v) for v in origin[:3])
+    far_v = tuple(float(v) for v in far[:3])
+    tolerance = 1.0e-4
+    hits = []
+    for name, axis, on_min, normal in _GROUND_FACES:
+        face = origin_v[axis] if on_min else far_v[axis]
+        if abs(centre_v[axis] - face) <= tolerance:
+            hits.append((name, normal))
+    if len(hits) != 1:
+        raise ValueError(
+            "A hemisphere rests on one domain face. Put the charge centre on "
+            "exactly one of minX, maxX, minY, maxY, minZ, or maxZ."
+        )
+    name, normal = hits[0]
+    boundaries = getattr(inputs, "boundaries", None) or {}
+    if str(boundaries.get(name, "Transmitting")) != "Reflecting":
+        raise ValueError(
+            f"A hemisphere requires a reflecting ground. Set {name} to Reflecting."
+        )
+    return name, normal

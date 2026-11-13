@@ -279,7 +279,9 @@ def _parse_setFieldsDict(case_dir: str, out: Dict[str, Any]) -> None:
         out["buffer_layers"] = iv
 
     # Detect shape from keyword (setRefinedFields: mass-based; setFields: geometry-based)
-    if "cylindericalMassToCell" in text or "cylindricalMassToCell" in text:
+    if "hemisphericalMassToCell" in text:
+        out["charge_shape"] = "Hemisphere"
+    elif "cylindericalMassToCell" in text or "cylindricalMassToCell" in text:
         out["charge_shape"] = "Cylinder"
     elif "sphericalMassToCell" in text:
         out["charge_shape"] = "Sphere"
@@ -371,7 +373,13 @@ def _parse_setFieldsDict(case_dir: str, out: Dict[str, Any]) -> None:
         rho_val = out.get("rho_charge")
         if mass_val and rho_val and rho_val > 0:
             vol = mass_val / rho_val
-            if out.get("charge_shape") == "Sphere":
+            if out.get("charge_shape") == "Hemisphere":
+                main_r = (3.0 * vol / (2.0 * math.pi)) ** (1.0 / 3.0)
+                if main_r > 1e-9:
+                    out["charge_backup_radius_factor"] = backup_rad / main_r
+                    if "charge_radius" not in out or out["charge_radius"] == backup_rad:
+                        out["charge_radius"] = main_r
+            elif out.get("charge_shape") == "Sphere":
                 main_r = (3.0 * vol / (4.0 * math.pi)) ** (1.0 / 3.0)
                 if main_r > 1e-9:
                     out["charge_backup_radius_factor"] = backup_rad / main_r

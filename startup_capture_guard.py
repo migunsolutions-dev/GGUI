@@ -30,7 +30,7 @@ def _charge_extents(inputs: Any) -> Tuple[float, float, float]:
 
     geom = physical_charge_geometry(inputs)
     shape = geom.shape
-    if shape == "Sphere":
+    if shape in ("Sphere", "Hemisphere"):
         r = geom.radius_m
         return r, r, r
     if shape == "Cuboid":
@@ -65,6 +65,11 @@ def aligned_base_cell_centre_inside(inputs: Any) -> bool:
         for i in range(3)
     ]
     shape = str(inputs.charge_shape)
+    ground_normal = None
+    if shape == "Hemisphere":
+        from physical_charge_geometry import hemisphere_ground_face
+
+        _face, ground_normal = hemisphere_ground_face(inputs)
     radius = ext[1] if shape == "Cylinder" and str(inputs.cylinder_axis).upper() == "X" else ext[0]
     axis = str(getattr(inputs, "cylinder_axis", "X")).upper()
     for ix in ranges[0]:
@@ -76,6 +81,14 @@ def aligned_base_cell_centre_inside(inputs: Any) -> bool:
                 q = (x - center[0], y - center[1], z - center[2])
                 if shape == "Sphere" and sum(v * v for v in q) <= ext[0] ** 2:
                     return True
+                if shape == "Hemisphere" and ground_normal is not None:
+                    above = (
+                        q[0] * ground_normal[0]
+                        + q[1] * ground_normal[1]
+                        + q[2] * ground_normal[2]
+                    )
+                    if above >= -1.0e-8 and sum(v * v for v in q) <= ext[0] ** 2:
+                        return True
                 if shape == "Cuboid" and all(abs(q[i]) <= ext[i] for i in range(3)):
                     return True
                 if shape == "Cylinder":

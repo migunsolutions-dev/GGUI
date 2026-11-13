@@ -591,8 +591,12 @@ class TabGeneral3D(QWidget):
         mat_row_h.addWidget(self.c_mat); mat_row_h.addWidget(self.btn_edit_custom); mat_row_h.addStretch()
         self.c_mat.currentTextChanged.connect(self._update_edit_button_visibility)
         
-        self.c_shape = QComboBox(); self.c_shape.addItems(["Sphere", "Cylinder", "Cuboid"])
+        self.c_shape = QComboBox(); self.c_shape.addItems(["Sphere", "Hemisphere", "Cylinder", "Cuboid"])
         self.c_shape.setMaximumWidth(184)
+        self.c_shape.setToolTip(
+            "Hemisphere rests on one reflecting domain face. "
+            "Put the charge centre on that face. Cells on the other side are not filled."
+        )
         self.c_shape.currentTextChanged.connect(self._on_shape_changed)
 
         # --- Geometry fields: Radius, Aspect (L/D), Length, Width, Height ---
@@ -1050,7 +1054,11 @@ class TabGeneral3D(QWidget):
             if effective_cell <= 0:
                 return 0.0
             shape = self.c_shape.currentText()
-            if shape == "Sphere":
+            if shape == "Hemisphere":
+                vol = mass / rho
+                if vol <= 0:
+                    return 0.0
+            elif shape == "Sphere":
                 # V = (4/3)*pi*r^3, r from mass/rho = V => r = (3*m/(4*pi*rho))^(1/3)
                 import math
                 vol = mass / rho
@@ -2854,12 +2862,14 @@ class TabGeneral3D(QWidget):
     def _update_charge_radius(self):
         """Compute and display geometry for shapes driven by mass/density."""
         shape = self.c_shape.currentText()
-        if shape not in ("Sphere", "Cuboid"):
+        if shape not in ("Sphere", "Hemisphere", "Cuboid"):
             return
         mass = max(1e-9, self.c_mass.value())
         rho = max(1e-9, self.c_rho.value())
         vol = mass / rho
-        if shape == "Sphere":
+        if shape == "Hemisphere":
+            r = (3.0 * vol / (2.0 * math.pi)) ** (1.0 / 3.0)
+        elif shape == "Sphere":
             r = (3.0 * vol / (4.0 * math.pi)) ** (1.0 / 3.0)
         elif shape == "Cuboid":
             # Cube: side = vol^(1/3) (mass-driven geometry)
@@ -2917,7 +2927,7 @@ class TabGeneral3D(QWidget):
 
     def _on_shape_changed(self, shape_name):
         """Enable/disable geometry fields based on selected charge shape."""
-        is_sphere = (shape_name == "Sphere")
+        is_sphere = shape_name in ("Sphere", "Hemisphere")
         is_cylinder = (shape_name == "Cylinder")
         is_cuboid = (shape_name == "Cuboid")
 
@@ -3142,7 +3152,16 @@ class TabGeneral3D(QWidget):
             self._set_init_results_visible(True)
 
     def _on_init_clicked(self):
-        self.sig_request_init.emit(self.get_case_inputs())
+        inputs = self.get_case_inputs()
+        if inputs.charge_shape == "Hemisphere":
+            from physical_charge_geometry import hemisphere_ground_face
+
+            try:
+                hemisphere_ground_face(inputs)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Hemisphere", str(exc))
+                return
+        self.sig_request_init.emit(inputs)
 
     def _build_initialize_write_plan(self) -> list[str]:
         """Build explicit initialize write/command preview for user confirmation."""
