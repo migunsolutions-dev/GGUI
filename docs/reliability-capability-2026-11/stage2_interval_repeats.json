@@ -1,0 +1,506 @@
+[
+  {
+    "name": "hemi_ivrep_3_a",
+    "interval": 3,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_3_a",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 1.33,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 363.67,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 362.83,
+    "solve_clock_s": 363.0,
+    "peak_cells": 73750,
+    "times": {
+      "3e-05": {
+        "cells": 49669,
+        "levels": {
+          "4": 48660,
+          "3": 595,
+          "2": 154,
+          "0": 168,
+          "1": 92
+        }
+      },
+      "2e-05": {
+        "cells": 28075,
+        "levels": {
+          "1": 65,
+          "4": 27336,
+          "2": 140,
+          "0": 264,
+          "3": 270
+        }
+      },
+      "1e-05": {
+        "cells": 6382,
+        "levels": {
+          "2": 145,
+          "4": 5348,
+          "3": 499,
+          "1": 37,
+          "0": 353
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 73324,
+        "levels": {
+          "4": 72260,
+          "3": 699,
+          "2": 205,
+          "1": 88,
+          "0": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "hemi_ivrep_12_a",
+    "interval": 12,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_12_a",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 4.01,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 197.11,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 196.38,
+    "solve_clock_s": 197.0,
+    "peak_cells": 72601,
+    "times": {
+      "3e-05": {
+        "cells": 49372,
+        "levels": {
+          "2": 208,
+          "3": 615,
+          "4": 48292,
+          "1": 91,
+          "0": 166
+        }
+      },
+      "2e-05": {
+        "cells": 28366,
+        "levels": {
+          "1": 71,
+          "2": 138,
+          "4": 27500,
+          "0": 260,
+          "3": 397
+        }
+      },
+      "1e-05": {
+        "cells": 7285,
+        "levels": {
+          "0": 350,
+          "1": 47,
+          "2": 114,
+          "3": 398,
+          "4": 6376
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 71836,
+        "levels": {
+          "2": 230,
+          "4": 70460,
+          "3": 969,
+          "1": 109,
+          "0": 68
+        }
+      }
+    }
+  },
+  {
+    "name": "hemi_ivrep_12_b",
+    "interval": 12,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_12_b",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 1.01,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 211.98,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 211.22,
+    "solve_clock_s": 212.0,
+    "peak_cells": 72601,
+    "times": {
+      "3e-05": {
+        "cells": 49372,
+        "levels": {
+          "2": 208,
+          "3": 615,
+          "4": 48292,
+          "1": 91,
+          "0": 166
+        }
+      },
+      "2e-05": {
+        "cells": 28366,
+        "levels": {
+          "1": 71,
+          "2": 138,
+          "4": 27500,
+          "0": 260,
+          "3": 397
+        }
+      },
+      "1e-05": {
+        "cells": 7285,
+        "levels": {
+          "0": 350,
+          "1": 47,
+          "2": 114,
+          "3": 398,
+          "4": 6376
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 71836,
+        "levels": {
+          "2": 230,
+          "4": 70460,
+          "3": 969,
+          "1": 109,
+          "0": 68
+        }
+      }
+    }
+  },
+  {
+    "name": "hemi_ivrep_3_b",
+    "interval": 3,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_3_b",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 1.01,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 382.6,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 381.79,
+    "solve_clock_s": 381.0,
+    "peak_cells": 73750,
+    "times": {
+      "3e-05": {
+        "cells": 49669,
+        "levels": {
+          "4": 48660,
+          "3": 595,
+          "2": 154,
+          "0": 168,
+          "1": 92
+        }
+      },
+      "2e-05": {
+        "cells": 28075,
+        "levels": {
+          "1": 65,
+          "4": 27336,
+          "2": 140,
+          "0": 264,
+          "3": 270
+        }
+      },
+      "1e-05": {
+        "cells": 6382,
+        "levels": {
+          "2": 145,
+          "4": 5348,
+          "3": 499,
+          "1": 37,
+          "0": 353
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 73324,
+        "levels": {
+          "4": 72260,
+          "3": 699,
+          "2": 205,
+          "1": 88,
+          "0": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "hemi_ivrep_3_c",
+    "interval": 3,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_3_c",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 1.16,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 388.87,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 387.93,
+    "solve_clock_s": 388.0,
+    "peak_cells": 73750,
+    "times": {
+      "3e-05": {
+        "cells": 49669,
+        "levels": {
+          "4": 48660,
+          "3": 595,
+          "2": 154,
+          "0": 168,
+          "1": 92
+        }
+      },
+      "2e-05": {
+        "cells": 28075,
+        "levels": {
+          "1": 65,
+          "4": 27336,
+          "2": 140,
+          "0": 264,
+          "3": 270
+        }
+      },
+      "1e-05": {
+        "cells": 6382,
+        "levels": {
+          "2": 145,
+          "4": 5348,
+          "3": 499,
+          "1": 37,
+          "0": 353
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 73324,
+        "levels": {
+          "4": 72260,
+          "3": 699,
+          "2": 205,
+          "1": 88,
+          "0": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "hemi_ivrep_12_c",
+    "interval": 12,
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_12_c",
+    "end_time_s": 4e-05,
+    "write_interval_time": 1e-05,
+    "begin_unrefine": null,
+    "refine_interval_written": true,
+    "unrefine_interval_written": true,
+    "balance_off": true,
+    "init_wall_s": 1.08,
+    "init_ok": true,
+    "init_exit": 0,
+    "after_init": {
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      }
+    },
+    "host_wall_s": 224.81,
+    "solve_ok": true,
+    "solve_exit": 0,
+    "solve_cpu_s": 223.91,
+    "solve_clock_s": 224.0,
+    "peak_cells": 72601,
+    "times": {
+      "3e-05": {
+        "cells": 49372,
+        "levels": {
+          "2": 208,
+          "3": 615,
+          "4": 48292,
+          "1": 91,
+          "0": 166
+        }
+      },
+      "2e-05": {
+        "cells": 28366,
+        "levels": {
+          "1": 71,
+          "2": 138,
+          "4": 27500,
+          "0": 260,
+          "3": 397
+        }
+      },
+      "1e-05": {
+        "cells": 7285,
+        "levels": {
+          "0": 350,
+          "1": 47,
+          "2": 114,
+          "3": 398,
+          "4": 6376
+        }
+      },
+      "0": {
+        "cells": 7042,
+        "levels": {
+          "4": 6464,
+          "2": 66,
+          "0": 361,
+          "1": 31,
+          "3": 120
+        }
+      },
+      "4e-05": {
+        "cells": 71836,
+        "levels": {
+          "2": 230,
+          "4": 70460,
+          "3": 969,
+          "1": 109,
+          "0": 68
+        }
+      }
+    }
+  }
+]
