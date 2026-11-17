@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Safe Allclean: remove run artifacts only. Preserves 0.orig, system/, constant dicts, constant/triSurface/*.stl
+cd "$(dirname "$0")" || exit 1
+echo "Running Allclean"
+rm -rf processor* [1-9]* 0.[0-9]* constant/polyMesh constant/extendedFeatureEdgeMesh constant/triSurface/*.eMesh postProcessing dynamicCode 2>/dev/null || true
+rm -f log.* log.stageVerification verification_run.log *.foam case.foam 2>/dev/null || true
+# Remove 0 so Allrun can restore from 0.orig (0 is not an input; 0.orig is)
+rm -rf 0 2>/dev/null || true

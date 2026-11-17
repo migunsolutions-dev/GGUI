@@ -241,6 +241,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._coalesce_timer: Optional[QTimer] = None
         self._last_edge_count: Optional[int] = None
         self._last_surface_cells: Optional[int] = None
+        self._charge_outline: Optional[dict] = None
         self._available_time_entries: List[Tuple[float, str]] = []
         self._times_catalog_loaded: bool = False
         self._selected_time_label: str = TIME_ZERO_LABEL
@@ -362,6 +363,10 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
 
     def set_axisymmetric_domain(self, radius: float, height: float) -> None:
         self._axisymmetric_domain = (float(radius), float(height))
+
+    def set_charge_outline(self, spec: Optional[dict]) -> None:
+        """Remember the charge boundary drawn over an initialized mesh."""
+        self._charge_outline = dict(spec) if spec else None
 
     def clear_simulation_view(self, message: str = "") -> None:
         if not self._assert_gui_thread() and self._plotter is not None:
@@ -947,6 +952,25 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     render=False,
                 )
                 self._dynamic_actors.append(edge_actor)
+
+            outline = getattr(self, "_charge_outline", None)
+            if outline and float(outline.get("radius") or 0.0) > 0.0:
+                points = preview_charge_outline_points(
+                    shape=str(outline.get("shape") or "Sphere"),
+                    height=float(outline.get("height") or 0.0),
+                    radius=float(outline.get("radius") or 0.0),
+                    length=float(outline.get("length") or 0.0),
+                    mirrored=self.mirrored_view,
+                    reflecting_ground=bool(outline.get("reflecting_ground")),
+                )
+                boundary = self._plotter.add_mesh(
+                    pv.lines_from_points(points, close=True),
+                    color="#c0392b",
+                    line_width=3,
+                    reset_camera=False,
+                    render=False,
+                )
+                self._dynamic_actors.append(boundary)
 
             if field_ok and field_actor is not None:
                 mapper = None

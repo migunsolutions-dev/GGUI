@@ -98,6 +98,165 @@ class MappingValidationReport:
         return data
 
 
+def direct_sphere_selected_volume_m3(
+    domain: AxisymmetricDomain,
+    *,
+    centre_height_m: float,
+    radius_m: float,
+    half_angle_deg: float = 5.0,
+) -> Tuple[int, float]:
+    """Full-revolution volume of wedge cells whose centre lies in the sphere.
+
+    The centre is the centroid of the straight-edged annular trapezoid written
+    by blockMesh, which is the difference of two similar triangles. OpenFOAM
+    ``writeCellCentres`` on a 15 mm wedge matched this radius to 1e-8 m.
+    The returned volume is the selected wedge volume times a full revolution.
+    """
+    dx = float(domain.cell_size)
+    nr = int(domain.radial_cells)
+    nz = int(domain.vertical_cells)
+    radius = float(radius_m)
+    hob = float(centre_height_m)
+    angle = math.radians(float(half_angle_deg))
+    cos_angle = math.cos(angle)
+    tol = 1.0e-12
+    count = 0
+    volume = 0.0
+    for i in range(nr):
+        inner = i * dx
+        outer = (i + 1) * dx
+        radial = (2.0 * cos_angle / 3.0) * (
+            (outer**3 - inner**3) / (outer**2 - inner**2)
+        )
+        if radial > radius + tol:
+            break
+        # Straight wedge edges, then scale the wedge up to a full revolution.
+        # A circular shell pi*(r1^2-r0^2)*dy is slightly larger than that hex.
+        shell = (
+            (outer**2 - inner**2)
+            * math.sin(angle)
+            * cos_angle
+            * dx
+            * math.pi
+            / angle
+        )
+        remaining_sq = radius * radius - radial * radial
+        if remaining_sq < -tol:
+            continue
+        half_height = math.sqrt(max(0.0, remaining_sq))
+        low = max(0, math.ceil((hob - half_height) / dx - 0.5 - tol))
+        high = min(nz - 1, math.floor((hob + half_height) / dx - 0.5 + tol))
+        if high < low:
+            continue
+        n_here = high - low + 1
+        count += n_here
+        volume += n_here * shell
+    return count, volume
+
+
+def direct_selected_volume_m3(
+    domain: AxisymmetricDomain,
+    centre_height_m: float,
+    shape: str,
+    radius_m: float,
+    length_m: float = 0.0,
+    half_angle_deg: float = 5.0,
+) -> tuple[int, float]:
+    """Full-revolution volume of base-mesh cells whose centres lie in the charge.
+
+    Sphere and cylinder use the same OpenFOAM centre test as ``setFields``.
+    The returned volume is what a uniform density is integrated over.
+    """
+    if shape in ("Sphere", "Hemisphere"):
+        return direct_sphere_selected_volume_m3(
+            domain,
+            centre_height_m=centre_height_m,
+            radius_m=radius_m,
+            half_angle_deg=half_angle_deg,
+        )
+    dx = float(domain.cell_size)
+    radial_cells = int(domain.radial_cells)
+    height_cells = int(domain.vertical_cells)
+    half = math.radians(float(half_angle_deg))
+    cos_half = math.cos(half)
+    sin_half = math.sin(half)
+    radius_limit = float(radius_m)
+    half_length = 0.5 * float(length_m)
+    centre = float(centre_height_m)
+    tol = 1.0e-12
+    count = 0
+    volume = 0.0
+    for i in range(radial_cells):
+        r0 = i * dx
+        r1 = (i + 1) * dx
+        radial = (
+            (2.0 * cos_half / 3.0) * ((r1**3 - r0**3) / (r1**2 - r0**2))
+        )
+        shell = (r1**2 - r0**2) * sin_half * cos_half * dx * math.pi / half
+        for j in range(height_cells):
+            y_centre = (j + 0.5) * dx
+            if (
+                radial <= radius_limit + tol
+                and centre - half_length - tol
+                <= y_centre
+                <= centre + half_length + tol
+            ):
+                count += 1
+                volume += shell
+    return count, volume
+
+
+def initialization_charge_notice(
+    *,
+    source: str,
+    method: str,
+    mesh_mode: str,
+    nominal_density: float,
+    requested_mass: float,
+    selected_cells: int,
+    selected_volume_m3: float,
+    seed_level: int = 0,
+    startup_refinement: bool = False,
+) -> str:
+    """State requested and initialized charge quantities with no acceptance cutoff.
+
+    Nominal density is the material value the user entered. It is not replaced
+    by the density written into the initial field.
+    """
+    if source != DIRECT_SOURCE:
+        return ""
+    if selected_cells <= 0 or selected_volume_m3 <= 0.0:
+        # The base-mesh centre count is not the initialized charge when the
+        # initialization plan will refine before selecting cells.
+        if startup_refinement:
+            return ""
+        return (
+            "No cell centre lies inside the requested charge. "
+            "Initialization will not place it."
+        )
+    nominal = float(nominal_density)
+    requested = float(requested_mass)
+    whole_mass = nominal * float(selected_volume_m3)
+    discrepancy = 100.0 * (whole_mass / requested - 1.0) if requested else 0.0
+    if mesh_mode == DYNAMIC_MESH and int(seed_level) > 0 and method != "Ideal-Gas":
+        return (
+            f"Charge density stays {nominal:.4g} kg/m³. "
+            f"Requested mass is {requested:.4g} kg. "
+            f"The base mesh alone would represent {whole_mass:.4g} kg "
+            f"({discrepancy:+.2f}%) in {selected_cells} cells. "
+            "That figure is a centre count on the unrefined mesh, sector volume times 36. "
+            "Startup refinement replaces that selection. "
+            "The represented mass is measured from the initialized fields."
+        )
+    return (
+        f"Charge density stays {nominal:.4g} kg/m³. "
+        f"Requested mass is {requested:.4g} kg. "
+        f"Whole-cell initialization represents {whole_mass:.4g} kg "
+        f"({discrepancy:+.2f}%) in {selected_cells} cells. "
+        "That full-charge figure is the mesh-sector volume times 36."
+    )
+
+
 def align_axisymmetric_domain(radius: float, height: float, cell_size: float) -> AxisymmetricDomain:
     """Align domain to integer cells without shrinking below the request.
 
@@ -131,7 +290,7 @@ def align_axisymmetric_domain(radius: float, height: float, cell_size: float) ->
 
 def _charge_fits(inputs: CaseInputs2D, domain: AxisymmetricDomain, charge: PhysicalChargeGeometry) -> bool:
     zc = float(inputs.height_of_burst)
-    if charge.shape == "Sphere":
+    if charge.shape in ("Sphere", "Hemisphere"):
         radial = charge.radius_m
         half_height = charge.radius_m
     else:
@@ -141,13 +300,14 @@ def _charge_fits(inputs: CaseInputs2D, domain: AxisymmetricDomain, charge: Physi
         return False
     if zc + half_height > domain.effective_height + 1e-12:
         return False
-    # VIPER ground burst: complete sphere may be centred on a reflecting bottom
-    # (HOB=0). The computational domain holds the upper hemisphere; do not
-    # require zc - r >= 0 in that case.
+    # A Sphere may be centred on a reflecting bottom (HOB=0). Its radius still
+    # comes from the full-sphere volume, and the domain holds the upper half.
+    # A Hemisphere uses the hemisphere volume and the same ground placement.
+    # Do not require zc - r >= 0 in either ground case.
     if zc - half_height >= -1e-12:
         return True
     return (
-        charge.shape == "Sphere"
+        charge.shape in ("Sphere", "Hemisphere")
         and inputs.bottom_boundary == BOUNDARY_SLIP
         and abs(zc) <= 1e-12
         and abs(float(inputs.charge_center_r)) <= 1e-12
@@ -183,8 +343,21 @@ def validate_case_inputs_2d(inputs: CaseInputs2D) -> ValidationResult2D:
         errors.append("Axisymmetric charge centre Radius r is locked to 0.")
     if abs(float(inputs.detonation_radius)) > 1e-12:
         errors.append("Axisymmetric detonation Radius r is locked to 0.")
-    if inputs.charge_shape not in ("Sphere", "Cylinder"):
-        errors.append("Axisymmetric Direct Charge supports only Sphere or axial Cylinder.")
+    if inputs.charge_shape not in ("Sphere", "Hemisphere", "Cylinder"):
+        errors.append(
+            "Axisymmetric Direct Charge supports Sphere, Hemisphere, or axial Cylinder."
+        )
+    if inputs.charge_shape == "Hemisphere":
+        if abs(float(inputs.height_of_burst)) > 1e-12:
+            errors.append(
+                "Hemisphere rests on the ground. Set the charge-centre height to 0. "
+                "A Sphere is unchanged."
+            )
+        if inputs.bottom_boundary != BOUNDARY_SLIP:
+            errors.append(
+                "Hemisphere requires a reflecting ground. "
+                "The bottom boundary must be Reflecting slip wall."
+            )
     for name, preset in (
         ("Outer Radius", inputs.outer_boundary),
         ("Top", inputs.top_boundary),
@@ -213,8 +386,8 @@ def validate_case_inputs_2d(inputs: CaseInputs2D) -> ValidationResult2D:
             direct_ig = is_ideal_gas_source(getattr(inputs, "source_model", None))
         except SourceModelError as exc:
             errors.append(str(exc))
-        if direct_ig and inputs.charge_shape != "Sphere":
-            errors.append("Direct Ideal-Gas uses a spherical burst.")
+        if direct_ig and inputs.charge_shape not in ("Sphere", "Hemisphere", "Cylinder"):
+            errors.append("Direct Ideal-Gas supports Sphere, Hemisphere, or axial Cylinder.")
         if inputs.mesh_mode == DYNAMIC_MESH and not direct_ig:
             try:
                 seed_plan = build_charge_seed_plan(inputs)
@@ -240,15 +413,25 @@ def validate_case_inputs_2d(inputs: CaseInputs2D) -> ValidationResult2D:
             errors.append("Source time mode must be latest or specific.")
         if source.time_mode == "specific" and not (source.specific_time or "").strip():
             errors.append("A specific source time is required.")
-        if source.mapped_radius <= 0:
-            errors.append(
-                "A valid 1D remap is required. The mapped radius is taken from "
-                "the linked 1D remap radius."
+        from remap_extent import (
+            CLARIFY_SOURCE_DOMAIN,
+            configured_domain_radius_1d,
+            destination_2d_coverage_error,
+        )
+
+        extent = configured_domain_radius_1d(source.case_path)
+        transfer_r = extent.radius_m
+        if transfer_r is None or float(transfer_r) <= 0:
+            errors.append(extent.message or CLARIFY_SOURCE_DOMAIN)
+        elif domain is not None:
+            cover = destination_2d_coverage_error(
+                domain_radius_m=float(domain.effective_radius),
+                domain_height_m=float(domain.effective_height),
+                hob_m=float(inputs.height_of_burst),
+                source_radius_m=float(transfer_r),
             )
-        if domain is not None and source.mapped_radius > min(
-            domain.effective_radius, domain.effective_height
-        ):
-            errors.append("The target domain does not contain the requested mapped radius.")
+            if cover:
+                errors.append(cover)
 
     for probe in inputs.probes:
         if probe.radius < 0 or probe.height < 0:
@@ -381,9 +564,11 @@ def validate_mapping_source(
                     missing.append(name)
             if missing:
                 errors.append("Required source fields are missing: " + ", ".join(missing))
-    from remap_snapshot_1d import transfer_limit_notes
+    from remap_extent import configured_domain_radius_1d, transfer_limit_notes
 
-    warnings.extend(transfer_limit_notes(source_case, source.mapped_radius))
+    extent = configured_domain_radius_1d(source_case)
+    transfer_r = float(extent.radius_m) if extent.ok and extent.radius_m else 0.0
+    warnings.extend(transfer_limit_notes(source_case))
     warnings.append(
         "Radial mapping about the target charge centre [0, HOB, 0] is not conservative."
     )
@@ -393,7 +578,7 @@ def validate_mapping_source(
         source_case=source_case,
         source_time=source_time or "",
         target_cell_count=domain.total_cells if domain else 0,
-        mapped_radius=source.mapped_radius,
+        mapped_radius=transfer_r,
         mapped_fields=tuple(mapped),
         missing_fields=tuple(missing),
         warnings=tuple(dict.fromkeys(warnings)),

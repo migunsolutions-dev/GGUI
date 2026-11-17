@@ -579,6 +579,7 @@ class ImportedUiTests(unittest.TestCase):
             self.win.tab_2d.load_imported_case(state)
             self.win.active_case_dir_2d = str(dest)
             self.win.active_case_initialized_2d = True
+            self.win._record_case_initialized("2D", str(dest), self.win.tab_2d.get_case_inputs())
 
             started = {}
 

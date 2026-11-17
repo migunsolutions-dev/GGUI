@@ -283,6 +283,7 @@ def apply_project_payload(
                 float(item.get("ox", 0.0)),
                 float(item.get("oy", 0.0)),
                 float(item.get("oz", 0.0)),
+                str(item.get("units", "m")),
             )
             for item in saved_obstacles
             if isinstance(item, dict) and item.get("path")
@@ -296,6 +297,7 @@ def apply_project_payload(
                 obstacle.offset_x,
                 obstacle.offset_y,
                 obstacle.offset_z,
+                obstacle.units,
             )
             for obstacle in inputs.obstacles
         ]

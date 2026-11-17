@@ -331,10 +331,17 @@ class AmrDictValidation(unittest.TestCase):
         self.assertIn("beginUnrefine", dm)
         self.assertIn("upperRefineLevel", dm)
         self.assertIn("upperUnrefineLevel", dm)
-        self.assertIn("enableBalancing true;", dm)
+        self.assertNotIn("enableBalancing", dm)
         self.assertIn("loadBalance", dm)
         self.assertIn("balance yes;", dm)
         self.assertIn("balanceInterval 15;", dm)
+        off = _case(enable_balancing=False)
+        with tempfile.TemporaryDirectory() as td:
+            case_dir = Generator3D(td).generate("adv_off", off)
+            with open(os.path.join(case_dir, "constant", "dynamicMeshDict"), encoding="utf-8") as f:
+                off_dm = f.read()
+        self.assertIn("balance no;", off_dm)
+        self.assertNotIn("balance yes;", off_dm)
 
 
 class CaseInitModeTransparencyTests(unittest.TestCase):

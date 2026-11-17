@@ -45,6 +45,8 @@ def _from_remap_dict(data: Optional[Dict[str, Any]]) -> Optional[float]:
     geometry = data.get("actual_remap_geometry")
     if isinstance(geometry, dict):
         for key in (
+            "configured_domain_radius_m",
+            "source_domain_radius_m",
             "requested_mapped_radius_m",
             "remap_radius_m",
             "radius_m",
@@ -60,6 +62,8 @@ def _from_remap_dict(data: Optional[Dict[str, Any]]) -> Optional[float]:
         ):
             return copied
     for key in (
+        "configured_domain_radius_m",
+        "source_domain_radius_m",
         "remap_radius_m",
         "requested_mapped_radius_m",
         "copied_radius_m",

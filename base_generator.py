@@ -3,6 +3,23 @@ import math
 import shlex
 from typing import Optional
 
+# AMR processor times write a local polyMesh and omit pointProcAddressing.
+# reconstructPar fails on those times until reconstructParMesh restores
+# addressing. Reconstruct every processor time and leave processor* in place.
+AMR_RECONSTRUCT_ALL_TIMES = r'''if [ -d processor0 ]; then
+  times=$(ls -1d processor0/[0-9]* processor0/0.[0-9]* 2>/dev/null | xargs -n1 basename | sort -g | uniq)
+  : > log.reconstructParMesh
+  : > log.reconstructPar
+  for t in $times; do
+    if [ ! -f "processor0/$t/polyMesh/pointProcAddressing" ]; then
+      reconstructParMesh -time "$t" >> log.reconstructParMesh 2>&1 || true
+    fi
+    reconstructPar -time "$t" >> log.reconstructPar 2>&1 || true
+  done
+  postProcess -func writeCellCentres -time '0:' > log.writeCellCentres 2>&1 || true
+fi
+'''
+
 # Pre-solver sanity check: 0/alpha.c4 must have at least one positive internalField value.
 # Used in Allrun and written to check_alpha_c4.sh for GUI init. Catches: uniform 0, nonuniform all zeros.
 # Use [ \t]+ (not [[:space:]]) so all awks (mawk, gawk, busybox) match; handle OpenFOAM format: count line, then ( then one value per line.
@@ -466,10 +483,9 @@ decomposePar -force > log.decomposeParFinal 2>&1 || exit 1
 # 9. Run Solver (Parallel)
 mpirun -np $(grep "numberOfSubdomains" system/decomposeParDict | awk '{print $2}' | tr -d ';') """ + solver_app + """ -parallel 2>&1 | tee log.""" + solver_app + """
 
-# 10. Reconstruct Results (skip on failure — AMR changes mesh per timestep,
-#     so reconstructPar may fail; ParaView reads processor dirs directly)
-reconstructPar > log.reconstructPar 2>&1 || true
-"""
+# 10. Reconstruct Results (AMR times need reconstructParMesh first;
+#     leave processor* in place)
+""" + AMR_RECONSTRUCT_ALL_TIMES
             else:
                 script_body += """
 # 8. Re-Decompose (Force) for Solver
@@ -478,10 +494,9 @@ decomposePar -force > log.decomposeParFinal 2>&1
 # 9. Run Solver (Parallel)
 mpirun -np $(grep "numberOfSubdomains" system/decomposeParDict | awk '{print $2}' | tr -d ';') """ + solver_app + """ -parallel 2>&1 | tee log.""" + solver_app + """
 
-# 10. Reconstruct Results (skip on failure — AMR changes mesh per timestep,
-#     so reconstructPar may fail; ParaView reads processor dirs directly)
-reconstructPar > log.reconstructPar 2>&1 || true
-"""
+# 10. Reconstruct Results (AMR times need reconstructParMesh first;
+#     leave processor* in place)
+""" + AMR_RECONSTRUCT_ALL_TIMES
 
         else:
             # === SERIAL EXECUTION FLOW ===
@@ -582,6 +597,7 @@ stage_check "5_after_changeDictionary"
 # 7. Run Solver (preserve blastFoam status; tee otherwise exits 0 on FOAM abort)
 """ + solver_app + " 2>&1 | tee log." + solver_app + """
 solver_rc=${PIPESTATUS[0]}
+postProcess -func writeCellCentres -time '0:' > log.writeCellCentres 2>&1 || true
 exit "$solver_rc"
 """
 

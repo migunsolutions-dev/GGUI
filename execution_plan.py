@@ -6,6 +6,8 @@ resume intents. Callers supply an already-generated case directory.
 from __future__ import annotations
 
 import glob
+import math
+import re
 import os
 from dataclasses import dataclass
 from enum import Enum
@@ -43,7 +45,7 @@ def _numeric_time_dirs(path: str) -> List[float]:
             value = float(name)
         except ValueError:
             continue
-        if value > 0 and os.path.isdir(os.path.join(path, name)):
+        if math.isfinite(value) and value > 0 and os.path.isdir(os.path.join(path, name)):
             values.append(value)
     return values
 
@@ -52,11 +54,27 @@ def build_execution_plan(
     case_dir: str,
     cores: int,
     intent: ExecutionIntent,
+    *,
+    verify_restart: bool = False,
 ) -> ExecutionPlan:
     """Build a non-destructive solver command for an already generated case."""
     cores = max(1, int(cores))
     if intent == ExecutionIntent.FRESH_FULL_PIPELINE:
         return ExecutionPlan(intent, "bash ./Allrun", None, "log.Allrun")
+
+    if intent == ExecutionIntent.INITIALIZED_SOLVER_RUN:
+        log_path = os.path.join(case_dir, "log.blastFoam")
+        if os.path.isfile(log_path):
+            try:
+                with open(log_path, encoding="utf-8", errors="replace") as handle:
+                    log_text = handle.read()
+            except OSError as exc:
+                raise ExecutionPreparationError("Cannot inspect existing solver history before first Run.") from exc
+            logged_times = re.findall(r"^Time\s*=\s*([0-9.eE+-]+)", log_text, flags=re.M)
+            if any(float(value) > 0 for value in logged_times):
+                raise ExecutionPreparationError(
+                    "This case has already advanced. Resume a verified saved state or explicitly Initialize a new case."
+                )
 
     serial_times = _numeric_time_dirs(case_dir)
     serial_latest = max(serial_times) if serial_times else None
@@ -120,6 +138,13 @@ def build_execution_plan(
             "No resumable saved time exists. Initialize and run the case before Resume/Exact 1."
         )
 
+    if resume and verify_restart:
+        from restart_state import RestartStateError, verify_selected_restart
+        try:
+            verify_selected_restart(case_dir, cores, latest)
+        except (OSError, RestartStateError) as exc:
+            raise ExecutionPreparationError(f"Restart blocked: {exc}") from exc
+
     tee = "tee -a log.blastFoam" if resume else "tee log.blastFoam"
     if cores == 1:
         start_mode = "latestTime" if resume else "startTime"
@@ -131,7 +156,8 @@ def build_execution_plan(
                 prep = "reconstructPar -latestTime > log.reconstructResume 2>&1 && "
         cmd = (
             f"set -o pipefail; foamDictionary system/controlDict -entry startFrom -set {start_mode} "
-            f"> log.prepareSolver 2>&1 && {prep}blastFoam 2>&1 | {tee}"
+            f"> log.prepareSolver 2>&1 && "
+            f"foamDictionary system/controlDict -entry stopAt -set endTime >> log.prepareSolver 2>&1 && {prep}blastFoam 2>&1 | {tee}"
         )
         return ExecutionPlan(intent, cmd, latest)
 
@@ -147,7 +173,8 @@ def build_execution_plan(
     start_mode = "latestTime" if resume else "startTime"
     cmd = (
         f"set -o pipefail; foamDictionary system/controlDict -entry startFrom -set {start_mode} "
-        f"> log.prepareSolver 2>&1 && {prep}"
+        f"> log.prepareSolver 2>&1 && "
+        f"foamDictionary system/controlDict -entry stopAt -set endTime >> log.prepareSolver 2>&1 && {prep}"
         f"mpirun -np {cores} blastFoam -parallel 2>&1 | {tee}"
     )
     return ExecutionPlan(intent, cmd, latest)

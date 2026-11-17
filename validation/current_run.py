@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from validation.session_runs import SessionRun
+
 SOURCE_CURRENT = "current_run"
 SOURCE_MANUAL = "manual"
 
@@ -34,6 +36,8 @@ class RunSnapshot:
     mapping_source_2d: Optional[str] = None
     mapping_time_2d: Optional[str] = None
     mapped_radius: Optional[float] = None
+    # "Direct Charge" or "From 1D". Empty means the caller did not say.
+    initialization_source_2d: str = ""
     remap_3d_source: Optional[str] = None
     remap_3d_source_type: Optional[str] = None
     prepare_3d_transfer: Optional[str] = None
@@ -43,6 +47,7 @@ class RunSnapshot:
     domain_cell_1d: Optional[float] = None
     domain_cell_2d: Optional[float] = None
     charge_center_3d: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    session_runs: Tuple[SessionRun, ...] = ()
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -137,7 +142,10 @@ def default_display_dims(snapshot: RunSnapshot) -> set:
 
     A dimension without histories is not shown as a computed result. If nothing
     has finished yet, preview only the live dimension (labelled Planned).
+    Session runs stay visible even when a later case is the live one.
     """
+    if snapshot.source == SOURCE_CURRENT and snapshot.session_runs:
+        return {run.dimension for run in snapshot.session_runs if run.dimension in ("1d", "2d", "3d")}
     available = {name for name in ("1d", "2d", "3d") if histories_available(snapshot, name)}
     if available:
         return available

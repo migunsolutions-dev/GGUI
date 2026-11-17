@@ -4,7 +4,7 @@ import shutil
 
 RUNTIME_FILES = (
     'remap_native_io.py', 'remap_snapshot_1d.py', 'remap_fields_2d.py', 'remap_handoff_1d.py',
-    'models.py', 'completion_1d.py', 'validation/__init__.py',
+    'remap_extent.py', 'models.py', 'completion_1d.py', 'validation/__init__.py',
     'validation/map_1d.py', 'validation/metrics.py', 'validation/probes.py',
 )
 

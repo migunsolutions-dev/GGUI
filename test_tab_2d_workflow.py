@@ -33,6 +33,8 @@ class Tab2DWorkflowTests(unittest.TestCase):
     def test_stop_mode_round_trip_defaults_to_end_time(self):
         self.assertTrue(self.tab.radio_stop_end.isChecked())
         self.assertFalse(self.tab.radio_stop_radius.isChecked())
+        self.assertEqual(self.tab.radio_stop_radius.text(), "Terminate at outer radius")
+        self.assertIn("End Time", self.tab.radio_stop_radius.toolTip())
         self.assertEqual(self.tab.get_case_inputs().stop_mode, "end_time")
         self.tab.radio_stop_radius.setChecked(True)
         self.assertEqual(self.tab.get_case_inputs().stop_mode, "terminate")
@@ -89,6 +91,62 @@ class Tab2DWorkflowTests(unittest.TestCase):
         self.tab.cmb_shape.setCurrentText("Cylinder")
         self.app.processEvents()
         self.assertTrue(self.tab.spin_ld.isVisible())
+
+    def test_shape_does_not_change_the_physical_method(self):
+        self.tab.cmb_source.setCurrentText(DIRECT_SOURCE)
+        self.tab.spin_density.setValue(1630.0)
+        self.tab.spin_energy.setValue(4.29e6)
+        self.tab.cmb_method.setCurrentText("Ideal-Gas")
+        self.app.processEvents()
+        self.assertTrue(self.tab.cmb_shape.isVisible())
+        self.assertFalse(self.tab.spin_det_height.isVisible())
+        self.tab.cmb_shape.setCurrentText("Hemisphere")
+        self.tab.spin_hob.setValue(0.0)
+        self.app.processEvents()
+        ideal = self.tab.get_case_inputs()
+        self.assertEqual(ideal.charge_shape, "Hemisphere")
+        self.assertEqual(ideal.source_model, "IG_ISOTHERMAL_BURST")
+        self.assertEqual(ideal.rho_charge, 1630.0)
+        self.assertEqual(ideal.energy_j_per_kg, 4.29e6)
+        self.tab.cmb_shape.setCurrentText("Cylinder")
+        self.app.processEvents()
+        self.assertTrue(self.tab.spin_ld.isVisible())
+        self.assertEqual(self.tab.get_case_inputs().charge_shape, "Cylinder")
+        self.assertEqual(self.tab.spin_density.value(), 1630.0)
+        self.tab.cmb_method.setCurrentText("JWL")
+        self.tab.cmb_shape.setCurrentText("Hemisphere")
+        self.tab.cmb_mesh_mode.setCurrentText(FIXED_MESH)
+        self.app.processEvents()
+        self.assertTrue(self.tab.cmb_shape.isVisible())
+        self.assertTrue(self.tab.spin_det_height.isVisible())
+        self.assertTrue(self.tab.chk_partial.isVisible())
+        self.tab.chk_partial.setChecked(True)
+        saved = self.tab.get_case_inputs()
+        self.assertEqual(saved.charge_shape, "Hemisphere")
+        self.assertTrue(saved.partial_cell_initialization)
+        self.assertEqual(saved.rho_charge, 1630.0)
+        self.tab.set_case_inputs(
+            {
+                "charge_shape": "Hemisphere",
+                "source_model": "IG_ISOTHERMAL_BURST",
+                "rho_charge": 1630.0,
+                "energy_j_per_kg": 4.29e6,
+                "height_of_burst": 0.0,
+                "mesh_mode": FIXED_MESH,
+                "partial_cell_initialization": True,
+            }
+        )
+        self.app.processEvents()
+        restored = self.tab.get_case_inputs()
+        self.assertEqual(self.tab.cmb_shape.currentText(), "Hemisphere")
+        self.assertEqual(self.tab.cmb_method.currentText(), "Ideal-Gas")
+        self.assertEqual(restored.rho_charge, 1630.0)
+        self.assertEqual(restored.energy_j_per_kg, 4.29e6)
+        self.assertTrue(restored.partial_cell_initialization)
+        self.tab.cmb_mesh_mode.setCurrentText(DYNAMIC_MESH)
+        self.app.processEvents()
+        self.assertFalse(self.tab.chk_partial.isVisible())
+        self.assertFalse(self.tab.get_case_inputs().partial_cell_initialization)
 
     def test_initialized_model_changes_stale_but_view_changes_do_not(self):
         self.tab.mark_initialized("/tmp/case", 900)
@@ -392,7 +450,9 @@ class Tab2DWorkflowTests(unittest.TestCase):
         self.app.processEvents()
         labels = [label.text() for label in self.tab.grp_mapping.findChildren(QLabel)]
         self.assertNotIn("Mapped radius:", labels)
+        self.assertIn("Transfer extent:", labels)
         self.assertFalse(hasattr(self.tab, "spin_mapped_radius"))
+        self.assertTrue(hasattr(self.tab, "lbl_transfer_extent"))
         self.assertTrue(self.tab.grp_mapping.isEnabled())
 
     def test_remap_no_source_does_not_invent_a_mapped_radius(self):
@@ -408,6 +468,7 @@ class Tab2DWorkflowTests(unittest.TestCase):
                     mode=RUN_MODE_TERMINATE,
                     remap_for_2d=False,
                     requested_stop_radius_m=1.5,
+                    configured_domain_radius_m=1.5,
                 ),
             )
             write_snapshot(
@@ -431,11 +492,12 @@ class Tab2DWorkflowTests(unittest.TestCase):
                 }
             )
             self.app.processEvents()
-            self.assertEqual(self.tab.get_case_inputs().mapping.mapped_radius, 0.0)
+            self.assertAlmostEqual(self.tab.get_case_inputs().mapping.mapped_radius, 1.5)
             text = self.tab.lbl_remap_status.text()
-            self.assertIn("Remap = No", text)
-            self.assertIn("valid 1D remap is required", text)
             self.assertIn("1.5", text)
+            self.assertIn("source 1d domain", text.lower())
+            self.assertNotIn("valid 1D remap is required", text)
+            self.assertIn("1.5 m (source 1D domain, read-only)", self.tab.lbl_transfer_extent.text())
 
     def test_declared_remap_radius_supplies_mapped_radius(self):
         from remap_handoff_1d import write_handoff_metadata
@@ -451,7 +513,68 @@ class Tab2DWorkflowTests(unittest.TestCase):
             )
             self.app.processEvents()
             self.assertAlmostEqual(self.tab.get_case_inputs().mapping.mapped_radius, 0.6)
-            self.assertIn("R_remap = 0.6", self.tab.lbl_remap_status.text())
+            self.assertIn("0.6", self.tab.lbl_transfer_extent.text())
+            self.assertIn("0.6", self.tab.lbl_remap_status.text())
+
+    def test_transfer_extent_follows_source_and_survives_reopen(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as td:
+            src_a = os.path.join(td, "a")
+            src_b = os.path.join(td, "b")
+            os.makedirs(src_a)
+            os.makedirs(src_b)
+            with open(os.path.join(src_a, "case_1d.json"), "w", encoding="utf-8") as handle:
+                json.dump({"radius": 1.5}, handle)
+            with open(os.path.join(src_b, "case_1d.json"), "w", encoding="utf-8") as handle:
+                json.dump({"radius": 0.8}, handle)
+            self.tab.cmb_source.setCurrentText(REMAP_SOURCE)
+            self.tab.set_case_inputs(
+                {
+                    "initialization_source": REMAP_SOURCE,
+                    "mapping": {"case_path": src_a, "mapped_radius": 0.2},
+                }
+            )
+            self.app.processEvents()
+            self.assertAlmostEqual(self.tab.get_case_inputs().mapping.mapped_radius, 1.5)
+            self.assertIn("1.5", self.tab.lbl_transfer_extent.text())
+            saved = {
+                "initialization_source": REMAP_SOURCE,
+                "mapping": {
+                    "case_path": src_a,
+                    "mapped_radius": self.tab.get_case_inputs().mapping.mapped_radius,
+                },
+            }
+            self.tab.set_case_inputs(
+                {
+                    "initialization_source": REMAP_SOURCE,
+                    "mapping": {"case_path": src_b, "mapped_radius": 9.9},
+                }
+            )
+            self.app.processEvents()
+            self.assertAlmostEqual(self.tab.get_case_inputs().mapping.mapped_radius, 0.8)
+            self.assertIn("0.8", self.tab.lbl_transfer_extent.text())
+            self.tab.set_case_inputs(saved)
+            self.app.processEvents()
+            self.assertAlmostEqual(self.tab.get_case_inputs().mapping.mapped_radius, 1.5)
+            self.assertIn("1.5", self.tab.lbl_transfer_extent.text())
+
+    def test_missing_source_domain_asks_for_clarification(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.tab.cmb_source.setCurrentText(REMAP_SOURCE)
+            self.tab.set_case_inputs(
+                {
+                    "initialization_source": REMAP_SOURCE,
+                    "mapping": {"case_path": td, "mapped_radius": 0.5},
+                }
+            )
+            self.app.processEvents()
+            self.assertEqual(self.tab.get_case_inputs().mapping.mapped_radius, 0.0)
+            self.assertIn("unavailable", self.tab.lbl_transfer_extent.text().lower())
+            self.assertIn(
+                "missing",
+                (self.tab.lbl_remap_status.text() + self.tab.lbl_transfer_extent.text()).lower(),
+            )
 
 
 if __name__ == "__main__":

@@ -185,9 +185,12 @@ def direct_axisymmetric_burst(
     """Single-phase axisymmetric burst. No reaction and no explosive phase.
 
     ``e_source = Cv*T_atm + E_charge``, ``rho_source = rho_charge``, and
-    ``p_source = (gamma - 1) * rho_source * e_source``. Outside the sphere the
-    gas is the ambient state ``rho = p/(R*T)``, ``e = Cv*T``. blastFoam then
-    recovers ``e`` from ``p`` and ``rho``, so ``T = e/Cv`` stays consistent.
+    ``p_source = (gamma - 1) * rho_source * e_source``. ``rho_source`` is the
+    user density. A 2D whole-cell fill writes that density into every selected
+    cell. It does not change the density to recover the requested mass.
+    Outside the sphere the gas is the ambient state ``rho = p/(R*T)``,
+    ``e = Cv*T``. blastFoam then recovers ``e`` from ``p`` and ``rho``, so
+    ``T = e/Cv`` stays consistent.
     """
     ambient = ambient_state(p_atm, t_atm, gamma=gamma, cv=cv)
     charge = charge_geometry(mass_kg, rho_charge, energy_j_per_kg)

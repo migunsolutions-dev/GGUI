@@ -574,9 +574,19 @@ def _parse_dynamicMeshDict(case_dir: str, out: Dict[str, Any]) -> None:
         bi = _int_val(lb, "balanceInterval")
         if bi is not None:
             out["balance_interval"] = bi
-    s = _string_val(text, "enableBalancing")
-    if s is not None:
-        out["enable_balancing"] = s.lower() == "true"
+        token = _string_val(lb, "balance")
+        if token is not None:
+            out["enable_balancing"] = token.lower() in ("yes", "true", "on")
+    top_bi = _int_val(text, "balanceInterval")
+    if top_bi is not None:
+        out["balance_interval"] = top_bi
+    if "enable_balancing" not in out:
+        s = _string_val(text, "enableBalancing")
+        if s is not None:
+            out["enable_balancing"] = s.lower() == "true"
+        elif re.search(r"dynamicFvMesh\s+adaptiveFvMesh", text):
+            # Parallel blastFoam balances when loadBalance/balance is absent.
+            out["enable_balancing"] = True
 
 
 def _parse_snappyHexMeshDict(case_dir: str, out: Dict[str, Any]) -> None:
@@ -922,49 +932,22 @@ def _not_filled_reason(key: str, charge_shape: str, is_remap: bool) -> str:
 #  Material detection
 # ---------------------------------------------------------------------------
 
-# Known materials with their JWL rho0 values (matches materials_db in tab_3d_general.py)
-_KNOWN_MATERIALS = {
-    "TNT":  {"rho": 1630, "energy": 4.29e6},
-    "C4":   {"rho": 1601, "energy": 4.52e6},
-    "PETN": {"rho": 1770, "energy": 6.11e6},
-    "ANFO": {"rho": 840,  "energy": 3.79e6},
-}
-
-
 def _detect_material(out: Dict[str, Any]) -> None:
-    """Try to match parsed JWL/rho0 to a known material name.
+    """Preserve imported properties; density alone cannot establish identity.
 
-    Picks the material whose density is closest (within 5% tolerance).
+    Even matching JWL coefficients do not establish the source energy contract.
+    Until full provenance is available, imported materials remain Custom.
     """
-    rho0 = out.get("reactants_rho0") or out.get("rho_charge")
-    if rho0 is None:
-        return
-
-    # Find the best match by smallest relative difference
-    best_name: Optional[str] = None
-    best_diff = float("inf")
-    for name, props in _KNOWN_MATERIALS.items():
-        diff = abs(rho0 - props["rho"]) / max(props["rho"], 1)
-        if diff < 0.05 and diff < best_diff:
-            best_diff = diff
-            best_name = name
-
-    if best_name is not None:
-        out["material_name"] = best_name
-        out["energy_j_per_kg"] = _KNOWN_MATERIALS[best_name]["energy"]
-        return
-
-    # No match → Custom
-    out["material_name"] = "Custom"
-    out["custom_material_props"] = {}
-    for key in ("A", "B", "R1", "R2", "omega"):
-        jkey = f"jwl_{key}"
-        if jkey in out:
-            out["custom_material_props"][key] = out[jkey]
-    if "reactants_rho0" in out:
-        out["custom_material_props"]["rho"] = out["reactants_rho0"]
-    # energy: estimate from JWL E0 if available, else placeholder
-    out["custom_material_props"]["energy"] = 4.5e6
+    props = {key: out[f"jwl_{key}"] for key in ("A", "B", "R1", "R2", "omega")
+             if f"jwl_{key}" in out}
+    rho = out.get("reactants_rho0", out.get("rho_charge"))
+    if rho is not None:
+        props["rho"] = rho
+    if "energy_j_per_kg" in out:
+        props["energy"] = out["energy_j_per_kg"]
+    if props:
+        out["material_name"] = "Custom"
+        out["custom_material_props"] = props
 
 
 # ---------------------------------------------------------------------------
@@ -1076,7 +1059,7 @@ def load_case(case_dir: str) -> Dict[str, Any]:
     not_filled: List[Tuple[str, str]] = []
     charge_shape = out.get("charge_shape") or "Sphere"
     activation = (out.get("activation_model") or "").lower()
-    is_remap = activation == "none"
+    is_remap = out.get("remap_enabled") is True
     for key in UI_FIELD_KEYS:
         if key not in out or out[key] is None:
             reason = _not_filled_reason(key, charge_shape, is_remap)

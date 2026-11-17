@@ -27,6 +27,8 @@ from output_options import REMAP_2D_FILENAME, extra_function_objects
 from path_utils import win_to_wsl_path
 from remap_fields_2d import charge_center_xyz, remap_region_metadata
 from remap_handoff_1d import (
+    HANDOFF_CRITERION,
+    handoff_radius_m,
     merge_target_handoff,
     read_handoff_metadata,
     write_handoff_metadata,
@@ -94,6 +96,13 @@ class Generator2D(BaseGenerator):
         )
         if inputs.initialization_source == DIRECT_SOURCE:
             checked = validate_case_inputs_2d(inputs)
+            from partial_cell_2d import partial_cell_supported
+
+            if partial_cell_supported(inputs):
+                return (
+                    f"{restore} && blockMesh && postProcess -func writeCellCentres "
+                    "&& postProcess -func writeCellVolumes && checkMesh"
+                )
             if self._direct_is_ideal_gas(inputs):
                 # Single-phase gas has no alpha.c4 and no explosive seed region.
                 return (
@@ -134,6 +143,12 @@ class Generator2D(BaseGenerator):
             source_time = "latest"
         hob = float(inputs.height_of_burst)
         mapped = float(getattr(inputs.mapping, "mapped_radius", 0.0) or 0.0)
+        if mapped <= 0.0:
+            from remap_extent import configured_domain_radius_1d
+
+            extent = configured_domain_radius_1d(str(inputs.mapping.case_path or ""))
+            if extent.ok and extent.radius_m:
+                mapped = float(extent.radius_m)
         driver = (
             "#!/usr/bin/env python3\n"
             "from remap_fields_2d import run_case_remap\n"
@@ -421,6 +436,9 @@ air
                 optional += f"upperRefineLevel {inputs.upper_refine_level:.12g};\n"
             if inputs.upper_unrefine_level is not None:
                 optional += f"upperUnrefineLevel {inputs.upper_unrefine_level:.12g};\n"
+            # blastFoam treats a missing loadBalance dictionary as balance=yes
+            # on a parallel run (fvMeshBalance::read). The checkbox has to be
+            # written either way, or an unchecked switch still redistributes.
             if inputs.enable_balancing:
                 interval = inputs.balance_interval or 10
                 optional += (
@@ -431,6 +449,8 @@ air
                     "    method scotch;\n"
                     "}\n"
                 )
+            else:
+                optional += "loadBalance\n{\n    balance no;\n}\n"
             body = f"""dynamicFvMesh adaptiveFvMesh;
 errorEstimator densityGradient;
 refineInterval {inputs.refine_interval};
@@ -467,19 +487,43 @@ regions ();
                 p_atm=float(inputs.p_atm),
                 t_atm=float(inputs.t_atm),
             )
+            charge = checked.charge
+            assert charge is not None
             centre_y = float(inputs.height_of_burst)
+            # Density and specific energy stay at the user values for every
+            # shape. The region follows the charge geometry. Represented mass
+            # is the volume those cells cover; it is not forced back to the request.
+            values = (
+                f"volScalarFieldValue rho {burst.rho_source:.12g} "
+                f"volScalarFieldValue p {burst.p_source:.12g}"
+            )
+            if charge.shape == "Cylinder":
+                half = charge.length_m / 2.0
+                region = (
+                    "cylinderToCell\n"
+                    "    {\n"
+                    f"        p1 (0 {centre_y - half:.12g} 0);\n"
+                    f"        p2 (0 {centre_y + half:.12g} 0);\n"
+                    f"        radius {charge.cylinder_radius_m:.12g};\n"
+                    f"        fieldValues ({values});\n"
+                    "    }"
+                )
+            else:
+                region = (
+                    "sphereToCell\n"
+                    "    {\n"
+                    f"        centre (0 {centre_y:.12g} 0);\n"
+                    f"        radius {charge.radius_m:.12g};\n"
+                    f"        fieldValues ({values});\n"
+                    "    }"
+                )
             content = self._foam_header("setFieldsDict", "dictionary", "system") + f"""
 fields (p rho);
 nBufferLayers 0;
 defaultFieldValues (volScalarFieldValue rho {burst.rho_ambient:.12g} volScalarFieldValue p {burst.p_ambient:.12g});
 regions
 (
-    sphereToCell
-    {{
-        centre (0 {centre_y:.12g} 0);
-        radius {burst.radius_m:.12g};
-        fieldValues (volScalarFieldValue rho {burst.rho_source:.12g} volScalarFieldValue p {burst.p_source:.12g});
-    }}
+    {region}
 );
 """
             self._write_text(os.path.join(case_dir, "system", "setFieldsDict"), content)
@@ -497,14 +541,23 @@ regions
                 else ""
             )
             zc = inputs.height_of_burst
-            if charge.shape == "Sphere":
+            if charge.shape in ("Sphere", "Hemisphere"):
                 r = charge.radius_m
+                # Hemisphere mass is the full hemisphere. blastFoam derives
+                # R = (3M / (2 π ρ))^(1/3) inside hemisphericalMassToCell.
+                # sphereToCell is used only on a fixed mesh, with that same R
+                # and the centre on the ground, so the domain holds the hemisphere.
+                mass_selector = (
+                    "hemisphericalMassToCell"
+                    if charge.shape == "Hemisphere"
+                    else "sphericalMassToCell"
+                )
                 if refine:
                     backup = auto_charge_capture_radius_m(
                         r, inputs.cell_size, 0.0, inputs.cell_size, 1.0
                     )
                     regions = (
-                        "sphericalMassToCell\n    {\n"
+                        f"{mass_selector}\n    {{\n"
                         f"        rho {inputs.rho_charge:.12g}; mass {inputs.mass_kg:.12g};\n"
                         f"        centre (0 {zc:.12g} 0);\n"
                         f"        backup {{ centre (0 {zc:.12g} 0); radius {backup:.12g}; }}\n"
@@ -702,7 +755,7 @@ snGradSchemes { default corrected; }
         type            writeObjects;
         libs            ("libutilityFunctionObjects.so");
         objects         ({dump_fields});
-        writeControl    onEnd;
+        writeControl    writeTime;
     }}
 """
         probes_block = ""
@@ -790,12 +843,18 @@ functions
         radius = max(float(inputs.radius), 1e-9)
         height = max(float(inputs.height), 0.0)
         cell = float(inputs.cell_size or 0.0)
-        inset = 0.5 * cell if cell > 0.0 else max(radius * 1e-4, 1e-6)
-        probe_r = min(max(radius - inset, inset), max(radius - 1e-9, inset))
-        z_lo = min(max(inset, 0.0), height) if height > 0.0 else 0.0
-        z_hi = max(height - inset, z_lo)
+        try:
+            cfl = float(getattr(inputs, "max_co", 0.5) or 0.5)
+        except (TypeError, ValueError):
+            cfl = 0.5
+        if cell > 0.0:
+            probe_r = handoff_radius_m(radius, cell, max_cfl=cfl)
+        else:
+            probe_r = max(radius * 0.95, 1e-6)
+        z_lo = 0.0
+        z_hi = height
         probe_z = min(max(float(inputs.height_of_burst), z_lo), z_hi)
-        requested = math.hypot(probe_r, probe_z)
+        requested = float(radius)
         write_2d_wave_stop(
             case_dir,
             initial_completion_record(
@@ -803,6 +862,8 @@ functions
                 requested_stop_radius_m=requested,
                 p_atm=float(inputs.p_atm),
                 end_time_s=float(inputs.end_time_s),
+                handoff_radius_m=probe_r,
+                criterion=HANDOFF_CRITERION,
             ),
         )
         return f"""
@@ -837,17 +898,21 @@ set -eo pipefail
 {init}
 {decompose}{solver} 2>&1 | tee log.blastFoam
 solver_rc=${{PIPESTATUS[0]}}
-exit "$solver_rc"
+postProcess -func writeCellCentres -time '0:' > log.writeCellCentres 2>&1 || true
 """
         if bool(getattr(inputs, "output_remap_data", False)):
             allrun += f"""
-latest=$(ls -1d [0-9]* 0.[0-9]* 2>/dev/null | sort -g | tail -1)
-{{
-  echo '/* GGUI 2D remap snapshot ({REMAP_2D_FILENAME}) */'
-  echo "time            ${{latest:-latest}};"
-  echo 'sourceCase      ".";'
-  echo 'fields          ({listed_fields});'
-}} > {REMAP_2D_FILENAME}
+if [ "$solver_rc" -eq 0 ]; then
+  latest=$(ls -1d [0-9]* 0.[0-9]* 2>/dev/null | sort -g | tail -1)
+  {{
+    echo '/* GGUI 2D remap snapshot ({REMAP_2D_FILENAME}) */'
+    echo "time            ${{latest:-latest}};"
+    echo 'sourceCase      ".";'
+    echo 'fields          ({listed_fields});'
+  }} > {REMAP_2D_FILENAME}
+fi
+"""
+        allrun += """exit "$solver_rc"
 """
         allclean = f"""#!/usr/bin/env bash
 cd "$(dirname "$0")" || exit 1
@@ -874,17 +939,26 @@ rm -rf 0 2>/dev/null || true
                 mapping_time_mode=getattr(inputs.mapping, "time_mode", None),
                 target_time_label="0",
             )
+            from remap_extent import configured_domain_radius_1d
+
+            src_path = str(inputs.mapping.case_path or "")
+            extent = configured_domain_radius_1d(src_path)
+            domain_r = (
+                float(extent.radius_m)
+                if extent.ok and extent.radius_m
+                else float(getattr(inputs.mapping, "mapped_radius", 0.0) or 0.0)
+            )
             remap_region = remap_region_metadata(
                 hob,
-                mapped_radius=float(getattr(inputs.mapping, "mapped_radius", 0.0) or 0.0),
+                mapped_radius=domain_r,
                 source_time=src_label or str(getattr(inputs.mapping, "time_mode", "") or "latest"),
                 time_mode=str(getattr(inputs.mapping, "time_mode", "") or ""),
                 target_time="0",
             )
-            user_r = float(getattr(inputs.mapping, "mapped_radius", 0.0) or 0.0)
-            if user_r > 0.0:
-                remap_region["copied_radius_m"] = user_r
-                remap_region["requested_mapped_radius_m"] = user_r
+            if domain_r > 0.0:
+                remap_region["copied_radius_m"] = domain_r
+                remap_region["requested_mapped_radius_m"] = domain_r
+                remap_region["configured_domain_radius_m"] = domain_r
             src_meta = read_handoff_metadata(str(inputs.mapping.case_path or "")) or {}
             src_extent = src_meta.get("field_r_max_m")
             if src_extent is None:
@@ -929,6 +1003,41 @@ rm -rf 0 2>/dev/null || true
             "remap_timing": None if remap_timing is None else remap_timing.as_dict(),
             "warnings": list(checked.warnings),
         }
+        if self._direct_is_ideal_gas(inputs):
+            from axisymmetric_2d import direct_sphere_selected_volume_m3
+            from ig_source_state import direct_axisymmetric_burst
+
+            burst = direct_axisymmetric_burst(
+                mass_kg=float(inputs.mass_kg),
+                rho_charge=float(inputs.rho_charge),
+                energy_j_per_kg=float(inputs.energy_j_per_kg),
+                p_atm=float(inputs.p_atm),
+                t_atm=float(inputs.t_atm),
+            )
+            selected_cells, selected_volume = direct_sphere_selected_volume_m3(
+                checked.domain,
+                centre_height_m=float(inputs.height_of_burst),
+                radius_m=burst.radius_m,
+                half_angle_deg=WEDGE_HALF_ANGLE_DEG,
+            )
+            represented = float(inputs.rho_charge) * float(selected_volume)
+            requested = float(inputs.mass_kg)
+            data["ideal_gas_source"] = {
+                "nominal_density_kg_m3": float(inputs.rho_charge),
+                "initialized_density_kg_m3": float(inputs.rho_charge),
+                "requested_mass_kg": requested,
+                "represented_mass_kg": represented,
+                "mass_discrepancy": (represented / requested - 1.0) if requested else None,
+                "selected_cells": int(selected_cells),
+                "selected_volume_m3": float(selected_volume),
+                "specific_energy_j_per_kg": float(burst.e_source),
+                "initialization": "whole-cell",
+                "note": (
+                    "Whole cells whose centres lie in the sphere are initialized "
+                    "at the user density and specific energy. Represented mass is "
+                    "density times that volume and is not rescaled to the request."
+                ),
+            }
         if remap:
             src_handoff = read_handoff_metadata(str(inputs.mapping.case_path or ""))
             if src_handoff is None:

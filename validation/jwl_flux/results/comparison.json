@@ -1,0 +1,324 @@
+{
+  "skipped": {
+    "HLLCP": "Registered only on the singlePhase flux table. This JWL case uses twoPhaseCompressibleSystem::NewMulti.",
+    "Roe": "Multiphase registration is commented out in RoeFluxScheme.C. NewMulti will not construct it."
+  },
+  "runs": {
+    "Tadmor": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_Tadmor",
+      "returncode": 0,
+      "wall_s": 32.41699369996786,
+      "watchdog": true,
+      "crashed": false,
+      "fatal_tail": "",
+      "log": {
+        "min_deltaT_s": 1e-08,
+        "n_steps": 3245,
+        "solver_execution_s": 20.26,
+        "min_p_pa": 4923.57,
+        "warnings": 2207,
+        "fatal": false,
+        "ended": true
+      },
+      "gauges": [
+        {
+          "radius_m": 0.25,
+          "probe_radius_m": 0.2500003069230916,
+          "arrival_s": 3.51673e-05,
+          "peak_pa": 19980775.0,
+          "impulse_pas": 216.45003431490002,
+          "duration_s": 0.00014994077947019866,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.1997709234965541,
+          "undershoot_pa": -820533.0,
+          "post_window_amp_pa": 15024930.476868328,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.5,
+          "probe_radius_m": 0.49999962579142,
+          "arrival_s": 0.000106524,
+          "peak_pa": 7476165.0,
+          "impulse_pas": 195.66488225350002,
+          "duration_s": 4.852773581668912e-05,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.2540208378237616,
+          "undershoot_pa": 0.0,
+          "post_window_amp_pa": 4065699.8571428573,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.75,
+          "probe_radius_m": 0.7499998710733222,
+          "arrival_s": 0.000216083,
+          "peak_pa": 3929285.0,
+          "impulse_pas": 191.535499878,
+          "duration_s": null,
+          "duration_note": "open at stop",
+          "overshoot_ratio": 0.45994363517803966,
+          "undershoot_pa": -103550.0,
+          "post_window_amp_pa": 1728900.2777777775,
+          "post_window_extrema": 0
+        }
+      ],
+      "profile": {
+        "error": "Traceback (most recent call last):\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 319, in main\n    prof = _profile(dest)\n           ^^^^^^^^^^^^^^\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 106, in _profile\n    u = vel[order]\n        ~~~^^^^^^^\nIndexError: index 1089 is out of bounds for axis 0 with size 1\n"
+      },
+      "conserved": {
+        "time_s": 0.000368808,
+        "mass_kg": 5.841403329262915,
+        "energy_j": 9496833.150818614,
+        "n_cells": 1090,
+        "r_min_m": 0.010382332828339098,
+        "r_max_m": 1.0976322062800545
+      }
+    },
+    "Kurganov": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_Kurganov",
+      "returncode": 0,
+      "wall_s": 21.175252299988642,
+      "watchdog": true,
+      "crashed": false,
+      "fatal_tail": "",
+      "log": {
+        "min_deltaT_s": 1e-08,
+        "n_steps": 3318,
+        "solver_execution_s": 20.04,
+        "min_p_pa": 4132.97,
+        "warnings": 2207,
+        "fatal": false,
+        "ended": true
+      },
+      "gauges": [
+        {
+          "radius_m": 0.25,
+          "probe_radius_m": 0.2500003069230916,
+          "arrival_s": 3.52608e-05,
+          "peak_pa": 21539175.0,
+          "impulse_pas": 216.05902216559997,
+          "duration_s": 0.0001490662,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.1609615760360591,
+          "undershoot_pa": -845606.0,
+          "post_window_amp_pa": 15929176.425531914,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.5,
+          "probe_radius_m": 0.49999962579142,
+          "arrival_s": 0.000106264,
+          "peak_pa": 7114985.0,
+          "impulse_pas": 195.66628671350003,
+          "duration_s": 4.937848911070319e-05,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.2308172020689536,
+          "undershoot_pa": -104010.7,
+          "post_window_amp_pa": 2841672.4482758613,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.75,
+          "probe_radius_m": 0.7499998710733222,
+          "arrival_s": 0.000215931,
+          "peak_pa": 3945885.0,
+          "impulse_pas": 196.10649562400002,
+          "duration_s": null,
+          "duration_note": "open at stop",
+          "overshoot_ratio": 0.23730362798281646,
+          "undershoot_pa": -45430.0,
+          "post_window_amp_pa": 1317938.9798657717,
+          "post_window_extrema": 0
+        }
+      ],
+      "profile": {
+        "error": "Traceback (most recent call last):\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 319, in main\n    prof = _profile(dest)\n           ^^^^^^^^^^^^^^\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 106, in _profile\n    u = vel[order]\n        ~~~^^^^^^^\nIndexError: index 1089 is out of bounds for axis 0 with size 1\n"
+      },
+      "conserved": {
+        "time_s": 0.000372389,
+        "mass_kg": 5.6548283483042265,
+        "energy_j": 9166004.682380712,
+        "n_cells": 1090,
+        "r_min_m": 0.010382332828339098,
+        "r_max_m": 1.0976322062800545
+      }
+    },
+    "HLL": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_HLL",
+      "returncode": 0,
+      "wall_s": 22.337233599973843,
+      "watchdog": true,
+      "crashed": false,
+      "fatal_tail": "",
+      "log": {
+        "min_deltaT_s": 1e-08,
+        "n_steps": 3332,
+        "solver_execution_s": 20.92,
+        "min_p_pa": 0.0,
+        "warnings": 2207,
+        "fatal": false,
+        "ended": true
+      },
+      "gauges": [
+        {
+          "radius_m": 0.25,
+          "probe_radius_m": 0.2500003069230916,
+          "arrival_s": 3.52616e-05,
+          "peak_pa": 21658775.0,
+          "impulse_pas": 215.96128293104996,
+          "duration_s": 0.00014959221395348838,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.1662702146763969,
+          "undershoot_pa": -706301.0,
+          "post_window_amp_pa": 15911740.162162162,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.5,
+          "probe_radius_m": 0.49999962579142,
+          "arrival_s": 0.000106375,
+          "peak_pa": 8094615.0,
+          "impulse_pas": 193.79351142949997,
+          "duration_s": 4.992424732615995e-05,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.6311681795236843,
+          "undershoot_pa": -16849.9,
+          "post_window_amp_pa": 3582789.69400631,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.75,
+          "probe_radius_m": 0.7499998710733222,
+          "arrival_s": 0.000215642,
+          "peak_pa": 4622135.0,
+          "impulse_pas": 194.94356267749998,
+          "duration_s": null,
+          "duration_note": "open at stop",
+          "overshoot_ratio": 0.752245686329888,
+          "undershoot_pa": 0.0,
+          "post_window_amp_pa": 2162513.5320088305,
+          "post_window_extrema": 0
+        }
+      ],
+      "profile": {
+        "error": "Traceback (most recent call last):\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 319, in main\n    prof = _profile(dest)\n           ^^^^^^^^^^^^^^\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 106, in _profile\n    u = vel[order]\n        ~~~^^^^^^^\nIndexError: index 1089 is out of bounds for axis 0 with size 1\n"
+      },
+      "conserved": {
+        "time_s": 0.000371673,
+        "mass_kg": 5.712262387783512,
+        "energy_j": 9313411.208116626,
+        "n_cells": 1090,
+        "r_min_m": 0.010382332828339098,
+        "r_max_m": 1.0976322062800545
+      }
+    },
+    "HLLC": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_HLLC",
+      "returncode": 0,
+      "wall_s": 21.491390299983323,
+      "watchdog": true,
+      "crashed": false,
+      "fatal_tail": "",
+      "log": {
+        "min_deltaT_s": 1e-08,
+        "n_steps": 3184,
+        "solver_execution_s": 20.33,
+        "min_p_pa": 3669.08,
+        "warnings": 2207,
+        "fatal": false,
+        "ended": true
+      },
+      "gauges": [
+        {
+          "radius_m": 0.25,
+          "probe_radius_m": 0.2500003069230916,
+          "arrival_s": 3.74813e-05,
+          "peak_pa": 21017875.0,
+          "impulse_pas": 207.34068882435,
+          "duration_s": 0.00014366753922829582,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.18537615669753074,
+          "undershoot_pa": -493861.0,
+          "post_window_amp_pa": 15563849.074626867,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.5,
+          "probe_radius_m": 0.49999962579142,
+          "arrival_s": 0.000108279,
+          "peak_pa": 7533615.0,
+          "impulse_pas": 190.519246209,
+          "duration_s": 4.724155957311162e-05,
+          "duration_note": "closed",
+          "overshoot_ratio": 0.30152013019321666,
+          "undershoot_pa": -25774.1,
+          "post_window_amp_pa": 3092969.1067415727,
+          "post_window_extrema": 0
+        },
+        {
+          "radius_m": 0.75,
+          "probe_radius_m": 0.7499998710733222,
+          "arrival_s": 0.000214725,
+          "peak_pa": 3643355.0,
+          "impulse_pas": 187.964092681,
+          "duration_s": null,
+          "duration_note": "open at stop",
+          "overshoot_ratio": 0.2216696984684511,
+          "undershoot_pa": 0.0,
+          "post_window_amp_pa": 1217960.9339407743,
+          "post_window_extrema": 0
+        }
+      ],
+      "profile": {
+        "error": "Traceback (most recent call last):\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 319, in main\n    prof = _profile(dest)\n           ^^^^^^^^^^^^^^\n  File \"C:\\Users\\migun\\Desktop\\GGUI\\validation\\jwl_flux\\run_flux.py\", line 106, in _profile\n    u = vel[order]\n        ~~~^^^^^^^\nIndexError: index 1089 is out of bounds for axis 0 with size 1\n"
+      },
+      "conserved": {
+        "time_s": 0.000369063,
+        "mass_kg": 5.872850782791118,
+        "energy_j": 9552792.011697652,
+        "n_cells": 1090,
+        "r_min_m": 0.010382332828339098,
+        "r_max_m": 1.0976322062800545
+      }
+    },
+    "AUSMPlus": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_AUSMPlus",
+      "returncode": 1,
+      "wall_s": 1.114987500011921,
+      "watchdog": false,
+      "crashed": true,
+      "fatal_tail": "FOAM FATAL ERROR: \nUnknown multiphase fluxScheme type AUSMPlus\n\nValid fluxScheme types are : \n\n6\n(\nAUSM+\nAUSM+up\nHLL\nHLLC\nKurganov\nTadmor\n)\n\n\n    From function static Foam::autoPtr<Foam::fluxScheme> Foam::fluxScheme::NewMulti(const Foam::fvMesh&)\n    in file fluxSchemes/fluxSchemes/fluxScheme/fluxSchemeNew.C at line 70.\n\nFOAM exiting\n\n",
+      "log": {
+        "min_deltaT_s": null,
+        "n_steps": 0,
+        "solver_execution_s": null,
+        "min_p_pa": null,
+        "warnings": 2180,
+        "fatal": true,
+        "ended": false
+      },
+      "gauges": [],
+      "profile": {},
+      "conserved": {}
+    },
+    "AUSMPlusUp": {
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlFlux_AUSMPlusUp",
+      "returncode": 1,
+      "wall_s": 1.2150135000701994,
+      "watchdog": false,
+      "crashed": true,
+      "fatal_tail": "FOAM FATAL ERROR: \nUnknown multiphase fluxScheme type AUSMPlusUp\n\nValid fluxScheme types are : \n\n6\n(\nAUSM+\nAUSM+up\nHLL\nHLLC\nKurganov\nTadmor\n)\n\n\n    From function static Foam::autoPtr<Foam::fluxScheme> Foam::fluxScheme::NewMulti(const Foam::fvMesh&)\n    in file fluxSchemes/fluxSchemes/fluxScheme/fluxSchemeNew.C at line 70.\n\nFOAM exiting\n\n",
+      "log": {
+        "min_deltaT_s": null,
+        "n_steps": 0,
+        "solver_execution_s": null,
+        "min_p_pa": null,
+        "warnings": 2180,
+        "fatal": true,
+        "ended": false
+      },
+      "gauges": [],
+      "profile": {},
+      "conserved": {}
+    }
+  }
+}

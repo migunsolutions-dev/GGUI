@@ -70,6 +70,13 @@ class Building3dLoaderExtractionTests(unittest.TestCase):
         tab = TabGeneral3D(ProbesModel())
         tab.set_case_inputs(data, summary)
         inputs = tab.get_case_inputs()
+        from material_validation import validate_required_values
+        self.assertFalse(validate_required_values(inputs).ok)
+        # Missing imported energy requires explicit user input; this geometry-only
+        # fixture supplies the previous C4 energy without claiming source identity.
+        from dataclasses import replace
+        inputs = replace(inputs, energy_j_per_kg=4.52e6,
+                         material_props={**inputs.material_props, "energy": 4.52e6})
 
         with tempfile.TemporaryDirectory() as td:
             case_dir = Generator3D(td).generate("rt", inputs)

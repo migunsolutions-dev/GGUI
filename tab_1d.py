@@ -38,7 +38,9 @@ from ui_metrics import (
 )
 
 TIP_RUN_TERMINATE = (
-    "Stop when the wave reaches the radius; End Time is the upper bound."
+    "Stop while the outgoing leading shock is still inside the radius. "
+    "A conservative pre-arrival margin accounts for mesh size, CFL, and "
+    "detection delay. End Time is the upper bound."
 )
 TIP_RUN_REFLECT = (
     "Reflect at the radius and run until End Time or manual stop."

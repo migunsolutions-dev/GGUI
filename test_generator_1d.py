@@ -178,6 +178,8 @@ class Generator1DIgnitionInWedgeTests(unittest.TestCase):
         with open(os.path.join(case_dir, "Allrun"), encoding="utf-8") as handle:
             allrun = handle.read()
         self.assertIn("PIPESTATUS[0]", allrun)
+        self.assertIn("postProcess -func writeCellCentres -time '0:'", allrun)
+        self.assertLess(allrun.find("writeCellCentres"), allrun.rfind('exit "$solver_rc"'))
 
     def test_impulse_function_object_does_not_write_every_timestep(self):
         text = Generator1DSparseOutputTests()._read_control(enable_impulse=True)
@@ -308,6 +310,17 @@ functions
         self.assertIn("fileModificationSkew 0;", text)
         self.assertIn("fileModificationChecking timeStamp;", text)
 
+    def test_watchdog_write_interval_matches_pre_arrival_detection(self):
+        from remap_handoff_1d import PRE_ARRIVAL_DETECT_INTERVAL_STEPS
+
+        root = tempfile.mkdtemp(prefix="ggui_1d_wd_")
+        gen = Generator1D(root)
+        case_dir = gen.generate("case_wd", _inputs(BOUNDARY_1D_TRANSMIT), _rec())
+        with open(os.path.join(case_dir, "system", "controlDict"), encoding="utf-8") as handle:
+            text = handle.read()
+        block = text.split("watchdog_probe", 1)[1].split("}", 1)[0]
+        self.assertIn(f"writeInterval   {int(PRE_ARRIVAL_DETECT_INTERVAL_STEPS)};", block)
+
     def test_reflect_and_terminate_write_user_end_time_and_watchdog(self):
         from completion_1d import read_completion_record
 
@@ -345,6 +358,7 @@ functions
                 _inputs(BOUNDARY_1D_TRANSMIT),
                 stop_mode=RUN_MODE_TERMINATE,
                 stop_radius_m=0.5,
+                cell_size=0.01,
             ),
             _rec(),
         )
@@ -355,7 +369,11 @@ functions
         self.assertEqual(record.mode, RUN_MODE_TERMINATE)
         self.assertAlmostEqual(record.requested_stop_radius_m, 0.5)
         with open(os.path.join(case_dir, ".watchdog_target_radius"), encoding="utf-8") as handle:
-            self.assertAlmostEqual(float(handle.read().strip()), 0.5)
+            from remap_handoff_1d import handoff_radius_m
+
+            self.assertAlmostEqual(
+                float(handle.read().strip()), handoff_radius_m(0.5, 0.01)
+            )
         with open(os.path.join(case_dir, "system", "controlDict"), encoding="utf-8") as handle:
             self.assertIn("watchdog_probe", handle.read())
 

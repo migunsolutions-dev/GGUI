@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import (
     QTabWidget, QGroupBox, QFormLayout, QGridLayout, QLabel, QPushButton, QDoubleSpinBox,
     QComboBox, QTableWidget, QTableWidgetItem, QFileDialog, QSpinBox,
     QCheckBox, QHeaderView, QRadioButton, QButtonGroup,
-    QDialog, QDialogButtonBox, QMessageBox, QSizePolicy,
+    QDialog, QDialogButtonBox, QMessageBox, QSizePolicy, QInputDialog,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 
@@ -38,7 +38,9 @@ from ui_metrics import (
     FORM_ROW_SPACING,
 )
 from dialogs import RemapConfigDialog
+from geometry_units import LENGTH_UNITS
 from material_catalog import materials_copy
+from source_capabilities import configure_model_choices
 try:
     from bf_option_discovery import get_eos_options, get_activation_options, get_thermo_options, get_decomposition_method_options
 except ImportError:
@@ -710,6 +712,7 @@ class TabGeneral3D(QWidget):
         self.combo_eos.setEditable(True)
         self.combo_eos.addItems(get_eos_options())
         self.combo_eos.setCurrentText("JWL")
+        configure_model_choices(self.combo_eos, "eos_model")
         self.combo_eos.setToolTip("Equation of state model for products (phaseProperties). Discovered + loaded-case tokens.")
         f2a.addRow(self._lbl("Equation of State"), self.combo_eos)
         self.btn_charge_advanced = QPushButton("Advanced…")
@@ -1227,8 +1230,9 @@ class TabGeneral3D(QWidget):
                 tip_parts.append(f"factor={float(report.charge_capture_factor):.3g}")
             tip_parts.extend(warnings)
             self.lbl_plan_charge_capture.setToolTip("\n".join(p for p in tip_parts if p))
-        except Exception:
-            self.lbl_plan_charge_capture.setText(self._mesh_plan_row("Charge capture", "Safe (Auto)"))
+        except Exception as exc:
+            self.lbl_plan_charge_capture.setText(self._mesh_plan_row("Charge capture", "Unavailable — check inputs"))
+            self.lbl_plan_charge_capture.setToolTip(str(exc))
 
         outer_level = None
         if outer_band_will_be_applied(inputs):
@@ -1532,10 +1536,14 @@ class TabGeneral3D(QWidget):
             s.setDecimals(4)
             s.setSingleStep(0.1)
             s.setMaximumWidth(100)
-        ed.addRow("Scale", self.spin_obs_scale)
-        ed.addRow("Offset X", self.spin_obs_ox)
-        ed.addRow("Offset Y", self.spin_obs_oy)
-        ed.addRow("Offset Z", self.spin_obs_oz)
+        self.combo_obs_units = QComboBox()
+        self.combo_obs_units.addItems(list(LENGTH_UNITS))
+        ed.addRow("STL source units", self.combo_obs_units)
+        self.combo_obs_units.currentTextChanged.connect(self._on_obstacle_editor_changed)
+        ed.addRow("Scale multiplier", self.spin_obs_scale)
+        ed.addRow("Offset X [m]", self.spin_obs_ox)
+        ed.addRow("Offset Y [m]", self.spin_obs_oy)
+        ed.addRow("Offset Z [m]", self.spin_obs_oz)
         self.lbl_obs_path = QLabel("")
         self.lbl_obs_path.setStyleSheet(SECONDARY_INFO_STYLE)
         self.lbl_obs_path.setWordWrap(True)
@@ -1566,6 +1574,7 @@ class TabGeneral3D(QWidget):
         obs = self.obstacles[r]
         self._block_obs_editor = True
         try:
+            self.combo_obs_units.setCurrentText(obs.units)
             self.spin_obs_scale.setValue(float(obs.scale))
             self.spin_obs_ox.setValue(float(obs.ox))
             self.spin_obs_oy.setValue(float(obs.oy))
@@ -1582,6 +1591,7 @@ class TabGeneral3D(QWidget):
         if r < 0 or r >= len(self.obstacles):
             return
         o = self.obstacles[r]
+        o.units = self.combo_obs_units.currentText()
         o.scale = float(self.spin_obs_scale.value())
         o.ox = float(self.spin_obs_ox.value())
         o.oy = float(self.spin_obs_oy.value())
@@ -1909,9 +1919,20 @@ class TabGeneral3D(QWidget):
         self.spin_charge_outer_max.setEnabled(outer_on)
         self.spin_transition_cells.setEnabled(dyn)
 
+    def _dt_geometry_signature(self):
+        return (self.scell.value(), self.rad_dyn_mesh.isChecked(), self.rad_dyn_mesh.isEnabled(),
+                self.spin_refine_max.value(), self.spin_charge_refine.value(),
+                self.c_shape.currentText(), self.c_mass.value(), self.c_rho.value(),
+                self.c_radius.value() if self.c_shape.currentText() == "Cylinder" else None,
+                self.combo_charge_seed_mode.currentText(), self._dyn_refine_max)
+
     def _compute_safe_dt(self) -> float:
         if getattr(self, "_delta_t_loaded", None) is not None:
-            return float(self._delta_t_loaded)
+            signature = getattr(self, "_loaded_dt_signature", None)
+            if getattr(self, "_block_signals", False) or signature is None or signature == self._dt_geometry_signature():
+                return float(self._delta_t_loaded)
+            self._delta_t_loaded = None
+            self._loaded_dt_signature = None
         """Compute safe initial delta_t from smallest cell and detonation velocity.
 
         The smallest cell in the mesh is determined by the *larger* of:
@@ -2192,13 +2213,23 @@ class TabGeneral3D(QWidget):
         layout = QVBoxLayout(d)
         form = QFormLayout()
         custom = self.materials_db["Custom"]
-        spin_rho = QDoubleSpinBox(); spin_rho.setRange(100, 1e4); spin_rho.setValue(custom["rho"]); spin_rho.setDecimals(0)
-        spin_E0 = QDoubleSpinBox(); spin_E0.setRange(1e5, 1e8); spin_E0.setValue(custom["energy"]); spin_E0.setDecimals(2); spin_E0.setSingleStep(1e5)
-        spin_A = QDoubleSpinBox(); spin_A.setRange(1e8, 1e12); spin_A.setValue(custom["A"]); spin_A.setDecimals(2); spin_A.setSingleStep(1e9)
-        spin_B = QDoubleSpinBox(); spin_B.setRange(1e6, 1e12); spin_B.setValue(custom["B"]); spin_B.setDecimals(2); spin_B.setSingleStep(1e8)
-        spin_R1 = QDoubleSpinBox(); spin_R1.setRange(1, 10); spin_R1.setValue(custom["R1"]); spin_R1.setDecimals(2)
-        spin_R2 = QDoubleSpinBox(); spin_R2.setRange(0.1, 5); spin_R2.setValue(custom["R2"]); spin_R2.setDecimals(2)
-        spin_omega = QDoubleSpinBox(); spin_omega.setRange(0.1, 1); spin_omega.setValue(custom["omega"]); spin_omega.setDecimals(2)
+        missing = [k for k in ("rho", "energy", "A", "B", "R1", "R2", "omega") if custom.get(k) is None]
+        if missing:
+            layout.addWidget(QLabel("Imported values missing: " + ", ".join(missing)
+                                    + ". Enter and verify them before accepting."))
+        spin_rho = QDoubleSpinBox(); spin_rho.setRange(100, 1e4); spin_rho.setValue(custom.get("rho") or 0.0); spin_rho.setDecimals(0)
+        spin_E0 = QDoubleSpinBox(); spin_E0.setRange(1e5, 1e8); spin_E0.setValue(custom.get("energy") or 0.0); spin_E0.setDecimals(2); spin_E0.setSingleStep(1e5)
+        spin_A = QDoubleSpinBox(); spin_A.setRange(1e8, 1e12); spin_A.setValue(custom.get("A") or 0.0); spin_A.setDecimals(2); spin_A.setSingleStep(1e9)
+        spin_B = QDoubleSpinBox(); spin_B.setRange(1e6, 1e12); spin_B.setValue(custom.get("B") or 0.0); spin_B.setDecimals(2); spin_B.setSingleStep(1e8)
+        spin_R1 = QDoubleSpinBox(); spin_R1.setRange(1, 10); spin_R1.setValue(custom.get("R1") or 0.0); spin_R1.setDecimals(2)
+        spin_R2 = QDoubleSpinBox(); spin_R2.setRange(0.1, 5); spin_R2.setValue(custom.get("R2") or 0.0); spin_R2.setDecimals(2)
+        spin_omega = QDoubleSpinBox(); spin_omega.setRange(0.1, 1); spin_omega.setValue(custom.get("omega") or 0.0); spin_omega.setDecimals(2)
+        for key, spin in (("rho", spin_rho), ("energy", spin_E0), ("A", spin_A),
+                          ("B", spin_B), ("R1", spin_R1), ("R2", spin_R2), ("omega", spin_omega)):
+            if key in missing:
+                spin.setMinimum(0.0)
+                spin.setSpecialValueText("UNSET")
+                spin.setValue(0.0)
         form.addRow("Density ρ [kg/m³]", spin_rho)
         form.addRow("Energy E0 [J/kg]", spin_E0)
         form.addRow("JWL A [Pa]", spin_A)
@@ -2437,7 +2468,10 @@ class TabGeneral3D(QWidget):
         spin_bal_int.setRange(0, 1_000_000)
         _bi = getattr(self, "_balance_interval", None)
         spin_bal_int.setValue(0 if _bi is None else int(_bi))
-        spin_bal_int.setToolTip("Written inside loadBalance { balanceInterval ... } when load balancing is on. 0 = omit.")
+        spin_bal_int.setToolTip(
+            "Top-level balanceInterval in dynamicMeshDict when load balancing is on. "
+            "Off writes loadBalance { balance no; }. A missing block is balance on."
+        )
         f_amr.addRow("balanceInterval (0 = omit)", spin_bal_int)
         combo_refine_indicator = QComboBox()
         combo_refine_indicator.addItem("densityGradient", "densityGradient")
@@ -2787,18 +2821,21 @@ class TabGeneral3D(QWidget):
         combo_act.setEditable(True)
         combo_act.addItems(act_opts)
         combo_act.setCurrentText(self._activation_model_ui or "pressureBased")
+        configure_model_choices(combo_act, "activation_model_ui")
         f.addRow(QLabel("Activation model"), combo_act)
         thermo_opts = get_thermo_options([self._thermo_model] if self._thermo_model else None)
         combo_thermo = QComboBox()
         combo_thermo.setEditable(True)
         combo_thermo.addItems(thermo_opts)
         combo_thermo.setCurrentText(self._thermo_model or "ePolynomial")
+        configure_model_choices(combo_thermo, "thermo_model")
         f.addRow(QLabel("Thermodynamics / energy model (products)"), combo_thermo)
         thermo_air_opts = get_thermo_options([self._thermo_model_air] if self._thermo_model_air else None)
         combo_thermo_air = QComboBox()
         combo_thermo_air.setEditable(True)
         combo_thermo_air.addItems(thermo_air_opts)
         combo_thermo_air.setCurrentText(self._thermo_model_air or "eConst")
+        configure_model_choices(combo_thermo_air, "thermo_model_air")
         f.addRow(QLabel("Thermodynamics (air)"), combo_thermo_air)
         layout.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -3000,7 +3037,8 @@ class TabGeneral3D(QWidget):
     def _on_material_changed(self, mat_name):
         if mat_name in self.materials_db:
             props = self.materials_db[mat_name]
-            self.c_rho.setValue(props["rho"])
+            if props.get("rho") is not None:
+                self.c_rho.setValue(props["rho"])
         self.c_rho.setEnabled(False)
         self.lbl_density.setEnabled(False)
         self._update_edit_button_visibility()
@@ -3012,7 +3050,18 @@ class TabGeneral3D(QWidget):
 
         if not self.viewer: return
         bounds = (self.sx1.value(), self.sx2.value(), self.sy1.value(), self.sy2.value(), self.sz1.value(), self.sz2.value())
-        charge = (self.cx.value(), self.cy.value(), self.cz.value(), self.c_shape.currentText(), self.c_mass.value(), self.c_rho.value())
+        from types import SimpleNamespace
+        from physical_charge_geometry import physical_charge_geometry
+        try:
+            geom = physical_charge_geometry(SimpleNamespace(
+                charge_shape=self.c_shape.currentText(),mass_kg=self.c_mass.value(),
+                rho_charge=self.c_rho.value(),charge_aspect=self.c_aspect.value(),
+                charge_length=self.c_length.value(),charge_width=self.c_width.value(),
+                charge_height=self.c_height.value()))
+        except ValueError:
+            return
+        charge = {"geometry":geom,"center":(self.cx.value(),self.cy.value(),self.cz.value()),
+                  "axis":self.c_cylinder_axis.currentText()}
         self.viewer.update_preview(bounds, charge, self.obstacles)
 
     def _clear_charge_cells_display(self):
@@ -3330,7 +3379,15 @@ class TabGeneral3D(QWidget):
 
     def _add_stl(self):
         f, _ = QFileDialog.getOpenFileName(self, "STL", "", "STL (*.stl)")
-        if f: self.obstacles.append(ObstacleItem(True, f, 0.001, 0,0,0)); self._refresh_table(); self._update_preview()
+        if not f:
+            return
+        units, accepted = QInputDialog.getItem(self, "STL units",
+            "Units used for coordinates in this STL file:", list(LENGTH_UNITS), 0, False)
+        if not accepted:
+            return
+        self.obstacles.append(ObstacleItem(True, f, 1.0, 0, 0, 0, units))
+        self._refresh_table()
+        self._update_preview()
     
     def _clear_stl(self):
         self.obstacles = []; self._refresh_table(); self._update_preview()
@@ -3646,9 +3703,8 @@ class TabGeneral3D(QWidget):
                     if not isinstance(cprops, dict) or not cprops:
                         cprops = data.get("custom_material_props")
                     if isinstance(cprops, dict):
-                        for k in ("rho", "energy", "A", "B", "R1", "R2", "omega"):
-                            if k in cprops and cprops[k] is not None:
-                                self.materials_db["Custom"][k] = cprops[k]
+                        # Replace, never merge with defaults from a previous case.
+                        self.materials_db["Custom"] = dict(cprops)
 
             # --- Charge Properties ---
             shape = data.get("charge_shape")
@@ -3801,6 +3857,7 @@ class TabGeneral3D(QWidget):
                 self.combo_eos.clear()
                 self.combo_eos.addItems(opts)
                 self.combo_eos.setCurrentText(self._eos_model)
+                configure_model_choices(self.combo_eos, "eos_model")
             if "activation_model_ui" in data and data["activation_model_ui"] is not None:
                 self._activation_model_ui = str(data["activation_model_ui"])
             if "activation_model" in data and data["activation_model"] is not None:
@@ -4077,9 +4134,8 @@ class TabGeneral3D(QWidget):
                 self._refresh_table()
 
             # --- Initialize Method (remap detection) ---
-            am = data.get("activation_model")
-            if am and am.lower() == "none":
-                # activationModel none → likely a remap case
+            # Only explicit persisted source configuration selects remap.
+            if data.get("remap_enabled") is True:
                 self.rad_init_remap.setChecked(True)
             else:
                 self.rad_init_standard.setChecked(True)
@@ -4087,6 +4143,7 @@ class TabGeneral3D(QWidget):
         finally:
             self._block_signals = False
 
+        self._loaded_dt_signature = self._dt_geometry_signature()
         # Refresh UI after all values are set
         self._on_mesh_mode_changed()
         self._update_ui_state()
@@ -4106,14 +4163,14 @@ class TabGeneral3D(QWidget):
         # For Custom: pass full JWL so generator_3d can use user-defined A, B, R1, R2, omega, E0
         material_props_out = {}
         if mat_name == "Custom" and isinstance(mat_props, dict):
-            material_props_out = {**mat_props, "E0": mat_props.get("energy", 4.5e6)}
+            material_props_out = dict(mat_props)
         
         obs_data = []
         for obs in self.obstacles:
             if obs.enabled:
                 obs_data.append(ObstacleData(
                     stl_path=obs.path, name=os.path.basename(obs.path),
-                    scale=obs.scale, offset_x=obs.ox, offset_y=obs.oy, offset_z=obs.oz
+                    scale=obs.scale, offset_x=obs.ox, offset_y=obs.oy, offset_z=obs.oz, units=obs.units
                 ))
 
         prov = getattr(self, "_provenance", {})
@@ -4151,7 +4208,7 @@ class TabGeneral3D(QWidget):
             mass_kg=self.c_mass.value(),
             rho_charge=self.c_rho.value(),
             material_name=mat_name,
-            energy_j_per_kg=mat_props.get("energy", 4.5e6),
+            energy_j_per_kg=mat_props.get("energy"),
             p_atm=self.p0.value(), t_atm=self.t0.value(),
             material_props=material_props_out,
             end_time_s=self.spin_end.value(), delta_t=self._compute_safe_dt(),

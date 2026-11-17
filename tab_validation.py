@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace as dc_replace
+import json
 import math
 import os
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -22,6 +23,8 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QRadioButton,
@@ -71,7 +74,11 @@ from validation import ufc_airblast as ufc_ab
 from validation import ufc_ground
 from validation import ufc_hob
 from validation import ufc_waveform
-from validation.history_quality import assess_history, comparable_peak_impulse
+from validation.history_quality import (
+    DisplayedHistory,
+    assess_history,
+    displayed_history,
+)
 from validation.kb_propagation import (
     copied_1d2d_radius_m,
     copied_2d3d_radius_m,
@@ -91,6 +98,14 @@ from validation.current_run import (
     default_display_dims,
     histories_available,
     primary_case_dir,
+)
+from validation.session_runs import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_INTERRUPTED,
+    STATUS_RUNNING,
+    SessionRun,
+    read_run_metadata,
 )
 from validation.map_1d import KIND_EXACT, mapped_peak_impulse, map_radius
 from validation.metrics import is_finite_number, relative_error_percent
@@ -115,7 +130,15 @@ from validation.sampling_io import (
     load_matching_plan,
     read_sampling_plan,
 )
-from validation.spatial import list_saved_times, load_pressure_rz
+from matplotlib.collections import PolyCollection
+
+from validation.spatial import (
+    cell_polygons_rz,
+    list_saved_times,
+    load_pressure_rz,
+    remap_time_offset_s,
+    structured_cell_edges,
+)
 from validation.units import fmt, pa_s_to_kpa_ms, pa_to_kpa, s_to_ms
 
 MODE_KB = "Kingery-Bulmash"
@@ -130,6 +153,36 @@ VALIDATION_TABLE_BAND_HEIGHT = 180
 VALIDATION_SUMMARY_MIN_HEIGHT = 120
 VALIDATION_SUMMARY_MAX_HEIGHT = 190
 MODE_NUMERICAL = "Numerical"
+
+
+def _case_dimension(path: str) -> str:
+    """1d, 2d, or 3d when the folder identifies itself. Empty when it does not."""
+    if not path or not os.path.isdir(path):
+        return ""
+    meta = read_run_metadata(path)
+    recorded = str(meta.get("dimension") or "").strip().lower()
+    if recorded in ("1d", "2d", "3d"):
+        return recorded
+    if os.path.isfile(os.path.join(path, "case_2d.json")):
+        return "2d"
+    try:
+        from result_storage import is_generated_1d_case
+
+        if is_generated_1d_case(path):
+            return "1d"
+    except Exception:
+        pass
+    try:
+        from case_topology import CaseDimension, classify_case_topology
+
+        kind = classify_case_topology(path).dimension
+        if kind == CaseDimension.GENERAL_3D:
+            return "3d"
+        if kind in (CaseDimension.AXISYMMETRIC_WEDGE, CaseDimension.PLANAR_2D_EMPTY):
+            return "2d"
+    except Exception:
+        return ""
+    return ""
 
 
 def _plain_axis_number(value, _pos=None) -> str:
@@ -165,6 +218,8 @@ class HobExtractWorker(QThread):
         *,
         plane: str = "axisymmetric",
         origin: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        charge_z: Optional[float] = None,
+        p_atm: float = 101325.0,
     ):
         super().__init__()
         self._case_dir = case_dir
@@ -173,6 +228,8 @@ class HobExtractWorker(QThread):
         self._z_ground = z_ground
         self._plane = plane
         self._origin = origin
+        self._charge_z = charge_z
+        self._p_atm = p_atm
         self._cancel = False
 
     def cancel(self) -> None:
@@ -187,14 +244,38 @@ class HobExtractWorker(QThread):
                 return
             self.progress.emit(int(100 * index / total), f"Time {label}")
             r, z, p, err = load_pressure_rz(
-                self._case_dir, label, self._field, plane=self._plane, origin=self._origin
+                self._case_dir,
+                label,
+                self._field,
+                plane=self._plane,
+                origin=self._origin,
+                p_atm=self._p_atm,
             )
             if err or r is None:
                 samples.append(
                     hob_engine.TriplePointSample(time_s=float(tval), x_tp=None, z_tp=None, hm=None, reason=err)
                 )
                 continue
-            fronts = hob_engine.extract_fronts(r, z, p, z_ground=self._z_ground)
+            try:
+                fronts = hob_engine.extract_fronts(
+                    r,
+                    z,
+                    p,
+                    z_ground=self._z_ground,
+                    charge_z=self._charge_z,
+                    p_atm=self._p_atm,
+                )
+            except Exception as exc:
+                samples.append(
+                    hob_engine.TriplePointSample(
+                        time_s=float(tval),
+                        x_tp=None,
+                        z_tp=None,
+                        hm=None,
+                        reason=str(exc) or hob_engine.INSUFFICIENT_HOB_SAMPLES,
+                    )
+                )
+                continue
             tp = fronts.triple_point
             samples.append(
                 hob_engine.TriplePointSample(
@@ -208,6 +289,44 @@ class HobExtractWorker(QThread):
         self.finished_ok.emit(samples)
 
 
+def impulse_cell_text(
+    comparable: bool,
+    reason: str,
+    formatted: str,
+    *,
+    truncated: Optional[bool] = None,
+) -> str:
+    """Show unfinished positive-phase impulse as truncated, not as a completed value."""
+    if truncated is True:
+        return "truncated"
+    if truncated is False:
+        return formatted
+    text = (reason or "").lower()
+    unfinished = (
+        "truncated" in text
+        or "positive phase is incomplete" in text
+        or "still in progress" in text
+        or text.startswith("interrupted")
+    )
+    if not comparable and unfinished:
+        return "truncated"
+    return formatted
+
+
+def peak_cell_text(
+    *,
+    comparable: bool,
+    observed_max: bool,
+    formatted: str,
+) -> str:
+    """Distinguish a captured peak from the observed maximum on a truncated history."""
+    if not formatted or formatted == "N/A":
+        return "N/A"
+    if comparable or not observed_max:
+        return formatted
+    return f"{formatted} (observed max)"
+
+
 class TabValidation(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -216,6 +335,7 @@ class TabValidation(QWidget):
         self._probes_2d: Callable = lambda: ()
         self._probes_3d: Callable = lambda: ()
         self._snapshot = RunSnapshot()
+        self._run_checks: Dict[str, bool] = {}
         self._added: List[Tuple[str, int]] = []
         self._conwep_key: Optional[Tuple[str, int]] = None
         self._hob_worker: Optional[HobExtractWorker] = None
@@ -275,6 +395,7 @@ class TabValidation(QWidget):
             self._display_sync_key = None
             self._clear_validation_caches()
         self._refresh_banner()
+        self._sync_run_list()
         self._prefill_from_snapshot()
         self.refresh_catalog()
         self._schedule_redraw()
@@ -297,7 +418,7 @@ class TabValidation(QWidget):
         self.btn_manual = QPushButton("Browse result…")
         self.btn_manual.clicked.connect(self._browse_manual)
         top.addWidget(self.btn_manual)
-        self.btn_use_current = QPushButton("Use current run")
+        self.btn_use_current = QPushButton("Session results")
         self.btn_use_current.clicked.connect(self._use_current)
         top.addWidget(self.btn_use_current)
         top.addStretch(1)
@@ -351,6 +472,14 @@ class TabValidation(QWidget):
             dim_row.addWidget(chk)
         dim_row.addStretch(1)
         samp.addLayout(dim_row)
+        self.list_runs = QListWidget()
+        self.list_runs.setMaximumHeight(110)
+        self.list_runs.itemChanged.connect(self._on_run_check)
+        samp.addWidget(self.list_runs)
+        self.lbl_folder_source = QLabel("")
+        self.lbl_folder_source.setWordWrap(True)
+        self.lbl_folder_source.hide()
+        samp.addWidget(self.lbl_folder_source)
         controls_layout.addWidget(self.grp_sampling)
         self.grp_gauges = self._build_gauges()
         controls_layout.addWidget(self.grp_gauges)
@@ -824,6 +953,32 @@ class TabValidation(QWidget):
         return kb.BURST_HEMISPHERICAL
 
     def _prefill_from_snapshot(self) -> None:
+        if self._snapshot.source == SOURCE_CURRENT and self._snapshot.session_runs:
+            masses = {
+                float(run.mass_kg)
+                for run in self._snapshot.session_runs
+                if is_finite_number(run.mass_kg) and float(run.mass_kg) > 0.0
+            }
+            materials = {run.material_name for run in self._snapshot.session_runs if run.material_name}
+            if len(masses) == 1:
+                mass = next(iter(masses))
+                self.spin_kb_mass.blockSignals(True)
+                self.spin_cw_mass.blockSignals(True)
+                self.spin_kb_mass.setValue(mass)
+                self.spin_cw_mass.setValue(mass)
+                self.spin_kb_mass.blockSignals(False)
+                self.spin_cw_mass.blockSignals(False)
+                self.spin_kb_mass.setEnabled(False)
+                self.spin_cw_mass.setEnabled(False)
+            else:
+                self.spin_kb_mass.setEnabled(True)
+                self.spin_cw_mass.setEnabled(True)
+            if len(materials) == 1:
+                self.edit_cw_type.setText(next(iter(materials)))
+                self.edit_cw_type.setReadOnly(True)
+            else:
+                self.edit_cw_type.setReadOnly(False)
+            return
         mass = self._snapshot.mass_kg
         has_mass = is_finite_number(mass) and float(mass) > 0.0
         self.spin_kb_mass.setEnabled(not has_mass)
@@ -855,7 +1010,13 @@ class TabValidation(QWidget):
             domain_2d=snap.domain_radius_2d,
             height_2d=snap.domain_height_2d,
             hob_m=snap.hob_m,
-        ) + (str(case_dir_for_dim(snap, "3d") or ""), str(snap.live_mode or ""))
+        ) + (
+            str(case_dir_for_dim(snap, "3d") or ""),
+            str(snap.live_mode or ""),
+            tuple((run.run_id, run.status, run.case_dir, run.mass_kg, run.material_name) for run in snap.session_runs),
+            tuple(sorted(self._run_checks.items())),
+            str(snap.extra.get("manual_path") or ""),
+        )
 
     def _logical_dpi(self) -> float:
         try:
@@ -871,8 +1032,36 @@ class TabValidation(QWidget):
             w = 0.0
         return w if w >= 80.0 else DEFAULT_PLOT_WIDTH_PX
 
+    def _recorded_2d_initialization(self, snap) -> str:
+        """initialization_source written into the 2D case, if the case says so."""
+        case = case_dir_for_dim(snap, "2d")
+        if not case:
+            return ""
+        path = os.path.join(case, "case_2d.json")
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, json.JSONDecodeError, TypeError):
+            return ""
+        if not isinstance(data, dict):
+            return ""
+        return str(data.get("initialization_source") or "").strip()
+
+    def _2d_direct_charge(self, snap) -> bool:
+        """True when this 2D result is a direct charge, not a 1D remap.
+
+        The case file wins over the current combo. A direct-charge case still
+        stores the last 1D path, and that path must not exclude its gauges.
+        """
+        recorded = self._recorded_2d_initialization(snap)
+        if recorded:
+            return recorded == "Direct Charge"
+        return str(getattr(snap, "initialization_source_2d", "") or "") == "Direct Charge"
+
     def _remap_receive_2d(self) -> Optional[float]:
         snap = self._snapshot
+        if self._2d_direct_charge(snap):
+            return None
         return copied_1d2d_radius_m(
             target_2d_case=case_dir_for_dim(snap, "2d"),
             source_1d_case=snap.mapping_source_2d or case_dir_for_dim(snap, "1d"),
@@ -939,8 +1128,122 @@ class TabValidation(QWidget):
             return stored, ""
         return None, mismatch
 
+    def _tag_plan(self, plan: SamplingPlan, run: SessionRun) -> SamplingPlan:
+        extra = dict(plan.extra or {})
+        extra.update(
+            run_id=run.run_id,
+            run_label=run.label(),
+            case_dir=run.case_dir,
+            status=run.status,
+            p_atm=run.p_atm,
+            material_name=run.material_name,
+            initialization_source=run.initialization_source,
+            cell_size=run.cell_size,
+        )
+        mass = run.mass_kg if is_finite_number(run.mass_kg) and float(run.mass_kg) > 0.0 else plan.mass_kg
+        return dc_replace(plan, extra=extra, mass_kg=float(mass or 0.0))
+
+    def _plans_from_runs(self, runs: Sequence[SessionRun]) -> List[SamplingPlan]:
+        plans: List[SamplingPlan] = []
+        notes: List[str] = []
+        dpi = self._logical_dpi()
+        width = DEFAULT_PLOT_WIDTH_PX
+        for run in runs:
+            if run.dimension == "3d":
+                notes.append(
+                    f"{run.label()} is in the session. Automatic Kingery-Bulmash points "
+                    "cover 1D and 2D, so this 3D result is not drawn on that curve."
+                )
+                continue
+            if run.status == STATUS_FAILED:
+                notes.append(f"{run.label()} failed. It is not shown as a completed comparison.")
+            radius = run.domain_radius
+            if not is_finite_number(radius) or float(radius) <= 0.0:
+                notes.append(f"{run.label()} has no recorded domain radius, so it is not plotted.")
+                continue
+            mass = (
+                float(run.mass_kg)
+                if is_finite_number(run.mass_kg) and float(run.mass_kg) > 0.0
+                else float(self.spin_kb_mass.value())
+            )
+            if run.dimension == "1d":
+                expected = live_fingerprint(
+                    dim="1d",
+                    case_path=run.case_dir,
+                    mass_kg=mass,
+                    domain_radius_m=float(radius),
+                    hob_m=0.0,
+                    charge_center=(0.0, 0.0, 0.0),
+                    cell_size=run.cell_size,
+                    burst_mode=sampling_burst_1d(),
+                    figure=ufc_ab.figure_id(sampling_burst_1d()),
+                )
+                loaded, mismatch = self._stored_plan_for_case(run.case_dir, "1d", expected)
+                if loaded is not None and loaded.points:
+                    plan = loaded
+                else:
+                    if mismatch:
+                        notes.append(f"{run.label()}: {mismatch}")
+                    plan = stamp_plan(
+                        plan_1d(
+                            mass_kg=mass,
+                            domain_radius_m=float(radius),
+                            cell_size=run.cell_size,
+                            usable_width_px=width,
+                            logical_dpi_x=dpi,
+                        ),
+                        case_path=run.case_dir,
+                        cell_size=run.cell_size,
+                        hob_m=0.0,
+                    )
+            else:
+                hob = float(run.hob_m) if is_finite_number(run.hob_m) else 0.0
+                height = float(run.domain_height) if is_finite_number(run.domain_height) else hob
+                burst = sampling_burst_2d(hob)
+                expected = live_fingerprint(
+                    dim="2d",
+                    case_path=run.case_dir,
+                    mass_kg=mass,
+                    domain_radius_m=float(radius),
+                    domain_height_m=height,
+                    hob_m=hob,
+                    charge_center=run.charge_center,
+                    cell_size=run.cell_size,
+                    burst_mode=burst,
+                    figure=ufc_ab.figure_id(burst),
+                )
+                loaded, mismatch = self._stored_plan_for_case(run.case_dir, "2d", expected)
+                if loaded is not None and (loaded.points or loaded.notes):
+                    plan = loaded
+                else:
+                    if mismatch:
+                        notes.append(f"{run.label()}: {mismatch}")
+                    plan = stamp_plan(
+                        plan_2d(
+                            mass_kg=mass,
+                            domain_radius_m=float(radius),
+                            domain_height_m=height,
+                            hob_m=hob,
+                            cell_size=run.cell_size,
+                            usable_width_px=width,
+                            logical_dpi_x=dpi,
+                        ),
+                        case_path=run.case_dir,
+                        cell_size=run.cell_size,
+                        hob_m=hob,
+                        domain_height_m=height,
+                    )
+            plans.append(self._tag_plan(plan, run))
+        self._sampling_notes = notes
+        return plans
+
     def _collect_auto_plans(self) -> List[SamplingPlan]:
         if self._auto_plans:
+            return list(self._auto_plans)
+        runs = self._plot_runs()
+        if runs:
+            plans = self._plans_from_runs(runs)
+            self._auto_plans = list(plans)
             return list(self._auto_plans)
         snap = self._snapshot
         mass = snap.mass_kg if is_finite_number(snap.mass_kg) and float(snap.mass_kg) > 0.0 else float(self.spin_kb_mass.value())
@@ -1089,57 +1392,176 @@ class TabValidation(QWidget):
         record = read_completion_record(case) or read_2d_wave_stop(case)
         return record is not None and wave_radius_stop_is_success(record)
 
+    def _displayed_probe_series(
+        self,
+        times: Sequence[float],
+        pvals: Sequence[float],
+        impulse_vals: Optional[Sequence[float]],
+        case: Optional[str],
+        p_atm: Optional[float] = None,
+        run_status: str = "",
+    ) -> DisplayedHistory:
+        last_t = times[-1] if times else None
+        end_time, reached = self._case_end_state(case, last_t)
+        if run_status in (STATUS_RUNNING, STATUS_INTERRUPTED, STATUS_FAILED):
+            reached = False
+        validity = assess_history(
+            times,
+            pvals,
+            impulse_vals,
+            p_atm=self._snapshot.p_atm if p_atm is None else p_atm,
+            end_time_s=end_time,
+            reached_end=reached,
+        )
+        vis = displayed_history(validity)
+        if run_status == STATUS_RUNNING:
+            return DisplayedHistory(
+                observed_max_pa=vis.observed_max_pa,
+                captured_peak_pa=None,
+                impulse_pa_s=None,
+                comparable=False,
+                impulse_truncated=True,
+                reason="Run is still in progress. Shown samples are partial. Impulse is truncated.",
+            )
+        if run_status == STATUS_FAILED:
+            return DisplayedHistory(
+                observed_max_pa=None,
+                captured_peak_pa=None,
+                impulse_pa_s=None,
+                comparable=False,
+                impulse_truncated=True,
+                reason="Run failed. This is not a completed comparison.",
+            )
+        if run_status == STATUS_INTERRUPTED:
+            return DisplayedHistory(
+                observed_max_pa=vis.observed_max_pa,
+                captured_peak_pa=vis.captured_peak_pa,
+                impulse_pa_s=None,
+                comparable=False,
+                impulse_truncated=True,
+                reason="Interrupted. Impulse is truncated.",
+            )
+        reason = vis.reason or validity.reason
+        if validity.truncated and reason and "truncated" not in reason.lower():
+            reason = f"{reason} Impulse is truncated."
+        return DisplayedHistory(
+            observed_max_pa=vis.observed_max_pa,
+            captured_peak_pa=vis.captured_peak_pa,
+            impulse_pa_s=vis.impulse_pa_s,
+            comparable=vis.comparable,
+            impulse_truncated=vis.impulse_truncated or bool(validity.truncated),
+            reason=reason,
+        )
+
     def _assess_probe_series(
         self,
         times: Sequence[float],
         pvals: Sequence[float],
         impulse_vals: Optional[Sequence[float]],
         case: Optional[str],
+        p_atm: Optional[float] = None,
+        run_status: str = "",
     ) -> Tuple[Optional[float], Optional[float], str, bool]:
-        last_t = times[-1] if times else None
-        end_time, reached = self._case_end_state(case, last_t)
-        validity = assess_history(
-            times,
-            pvals,
-            impulse_vals,
-            p_atm=self._snapshot.p_atm,
-            end_time_s=end_time,
-            reached_end=reached,
+        vis = self._displayed_probe_series(
+            times, pvals, impulse_vals, case, p_atm=p_atm, run_status=run_status
         )
-        peak, impulse, reason = comparable_peak_impulse(validity)
-        return peak, impulse, reason or validity.reason, validity.comparable
+        peak = vis.captured_peak_pa if vis.comparable else None
+        impulse = vis.impulse_pa_s if vis.comparable else None
+        return peak, impulse, vis.reason, vis.comparable
 
-    def _bf_auto_peak_impulse(self, point: ValidationPoint) -> Tuple[Optional[float], Optional[float], str, bool]:
-        case = case_dir_for_dim(self._snapshot, point.dim)
+    def _as_displayed(self, result: object) -> DisplayedHistory:
+        if isinstance(result, DisplayedHistory):
+            return result
+        if isinstance(result, tuple) and len(result) >= 4:
+            peak, impulse, reason, comparable = result[:4]
+            return DisplayedHistory(
+                observed_max_pa=peak,
+                captured_peak_pa=peak if comparable else None,
+                impulse_pa_s=impulse,
+                comparable=bool(comparable),
+                impulse_truncated="truncated" in str(reason or "").lower()
+                or "incomplete" in str(reason or "").lower(),
+                reason=str(reason or ""),
+            )
+        return DisplayedHistory(None, None, None, False, False, "")
+
+    def _overlay_from_displayed(
+        self,
+        vis: DisplayedHistory,
+        *,
+        kind: str,
+        probe_ok: bool,
+    ) -> dict:
+        captured = vis.captured_peak_pa
+        observed = vis.observed_max_pa
+        return {
+            "bf_peak": captured if captured is not None else observed,
+            "bf_impulse": vis.impulse_pa_s,
+            "comparable": vis.comparable,
+            "validity_reason": vis.reason,
+            "kind": kind,
+            "probe_ok": probe_ok,
+            "observed_peak": observed,
+            "peak_is_observed_max": captured is None and observed is not None,
+            "impulse_truncated": vis.impulse_truncated,
+        }
+
+    def _bf_auto_peak_impulse(
+        self,
+        point: ValidationPoint,
+        case_dir: Optional[str] = None,
+        p_atm: Optional[float] = None,
+        run_status: str = "",
+    ) -> Tuple[Optional[float], Optional[float], str, bool]:
+        case = case_dir or case_dir_for_dim(self._snapshot, point.dim)
         fo = EXISTING_1D_GRAPH_FO if point.dim == "1d" else VALIDATION_FO.get(point.dim, "")
         p_path = self._latest_probe_path(case, fo, "p") if case and fo else ""
         try:
             stamp = os.path.getmtime(p_path) if p_path and os.path.isfile(p_path) else None
         except OSError:
             stamp = None
-        key = (self._auto_key, point.dim, getattr(point, "point_id", ""), float(point.range_m or 0.0), p_path, stamp)
+        key = (
+            self._auto_key,
+            point.dim,
+            getattr(point, "point_id", ""),
+            float(point.range_m or 0.0),
+            p_path,
+            stamp,
+            case,
+            run_status,
+        )
         hit = self._probe_cache.get(key)
         if hit is not None:
             return hit  # type: ignore[return-value]
-        result = self._bf_auto_peak_impulse_compute(point)
+        result = self._bf_auto_peak_impulse_compute(
+            point, case_dir=case, p_atm=p_atm, run_status=run_status
+        )
         self._probe_cache[key] = result
         return result
 
-    def _bf_auto_peak_impulse_compute(self, point: ValidationPoint) -> Tuple[Optional[float], Optional[float], str, bool]:
-        case = case_dir_for_dim(self._snapshot, point.dim)
+    def _bf_auto_peak_impulse_compute(
+        self,
+        point: ValidationPoint,
+        case_dir: Optional[str] = None,
+        p_atm: Optional[float] = None,
+        run_status: str = "",
+    ) -> DisplayedHistory:
+        case = case_dir or case_dir_for_dim(self._snapshot, point.dim)
         if not case:
-            return None, None, PLANNED_NOT_RUN, False
+            return DisplayedHistory(None, None, None, False, False, PLANNED_NOT_RUN)
         if point.dim == "1d":
             fo = EXISTING_1D_GRAPH_FO
             p_path = self._latest_probe_path(case, fo, "p")
             i_path = self._latest_probe_path(case, fo, "impulse")
             if not p_path:
-                return None, None, LEGACY_NO_VALIDATION_HISTORIES, False
+                return DisplayedHistory(None, None, None, False, False, LEGACY_NO_VALIDATION_HISTORIES)
             locs, times, cols = self._parse_probe_cached(p_path)
             radii = radii_from_locations(locs, dim="1d")
             mapping = map_radius(radii, point.range_m)
             if not mapping.ok:
-                return None, None, mapping.reason or LEGACY_NO_VALIDATION_HISTORIES, False
+                return DisplayedHistory(
+                    None, None, None, False, False, mapping.reason or LEGACY_NO_VALIDATION_HISTORIES
+                )
             impulse_cols = None
             if i_path:
                 _li, _itimes, impulse_cols = self._parse_probe_cached(i_path)
@@ -1148,7 +1570,7 @@ class TabValidation(QWidget):
                 times,
                 cols,
                 impulse_cols,
-                p_atm=self._snapshot.p_atm,
+                p_atm=self._snapshot.p_atm if p_atm is None else p_atm,
             )
             impulse_series = None
             if impulse_cols is not None and mapping.index_lo is not None:
@@ -1162,23 +1584,27 @@ class TabValidation(QWidget):
                     impulse_series = [
                         float(i_lo[i]) + w * (float(i_hi[i]) - float(i_lo[i])) for i in range(n)
                     ]
-            return self._assess_probe_series(t_use, p_use, impulse_series, case)
+            return self._displayed_probe_series(
+                t_use, p_use, impulse_series, case, p_atm=p_atm, run_status=run_status
+            )
         fo = VALIDATION_FO.get(point.dim, "")
         p_path = self._latest_probe_path(case, fo, "p") if fo else ""
         i_path = self._latest_probe_path(case, fo, "impulse") if fo else ""
         if not p_path:
-            return None, None, LEGACY_NO_VALIDATION_HISTORIES, False
+            return DisplayedHistory(None, None, None, False, False, LEGACY_NO_VALIDATION_HISTORIES)
         locs, times, cols = self._parse_probe_cached(p_path)
         idx, match_reason = match_probe_to_point(locs, (point.x, point.y, point.z))
         if idx is None:
-            return None, None, match_reason, False
+            return DisplayedHistory(None, None, None, False, False, match_reason)
         _t, pvals = series_for_index(times, cols, idx)
         impulse_vals = None
         if i_path:
             _li, itimes, icols = self._parse_probe_cached(i_path)
             _it, ivals = series_for_index(itimes, icols, idx)
             impulse_vals = ivals or None
-        return self._assess_probe_series(_t, pvals, impulse_vals, case)
+        return self._displayed_probe_series(
+            _t, pvals, impulse_vals, case, p_atm=p_atm, run_status=run_status
+        )
 
     def _prefill_conwep_standoff(self) -> None:
         if self._conwep_key is None:
@@ -1194,9 +1620,100 @@ class TabValidation(QWidget):
 
     def _refresh_banner(self) -> None:
         if self._snapshot.source == SOURCE_MANUAL:
-            self.lbl_source.setText("Manual Result")
+            path = str(self._snapshot.extra.get("manual_path") or primary_case_dir(self._snapshot) or "")
+            name = os.path.basename(os.path.normpath(path)) or path or "folder"
+            self.lbl_source.setText(f"Folder: {name}")
         else:
-            self.lbl_source.setText("Current Run")
+            count = len(self._snapshot.session_runs)
+            self.lbl_source.setText("Session" if count == 0 else f"Session ({count} runs)")
+
+    def _sync_run_list(self) -> None:
+        manual = self._snapshot.source == SOURCE_MANUAL
+        self.list_runs.setVisible(not manual)
+        self.lbl_folder_source.setVisible(manual)
+        if manual:
+            self.list_runs.blockSignals(True)
+            self.list_runs.clear()
+            self.list_runs.blockSignals(False)
+            path = str(self._snapshot.extra.get("manual_path") or primary_case_dir(self._snapshot) or "")
+            self.lbl_folder_source.setText(
+                "Folder source. Session runs are not mixed into this view. "
+                f"Use Session results to return.\n{path}"
+            )
+            return
+        self.list_runs.blockSignals(True)
+        self.list_runs.clear()
+        for run in self._snapshot.session_runs:
+            item = QListWidgetItem(run.list_label())
+            item.setData(Qt.UserRole, run.run_id)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            checked = self._run_checks.get(run.run_id, True)
+            item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+            self.list_runs.addItem(item)
+        self.list_runs.blockSignals(False)
+        if not self._snapshot.session_runs:
+            self.list_runs.addItem(QListWidgetItem("No session runs yet"))
+
+    def _on_run_check(self, *_args) -> None:
+        for index in range(self.list_runs.count()):
+            item = self.list_runs.item(index)
+            run_id = item.data(Qt.UserRole)
+            if not run_id:
+                continue
+            self._run_checks[str(run_id)] = item.checkState() == Qt.Checked
+        self._auto_plans = []
+        self._display_sync_key = None
+        self._schedule_redraw()
+
+    def _plot_runs(self) -> Tuple[SessionRun, ...]:
+        snap = self._snapshot
+        if snap.source == SOURCE_MANUAL:
+            manual = self._manual_run()
+            return (manual,) if manual is not None else ()
+        return tuple(
+            run for run in snap.session_runs if self._run_checks.get(run.run_id, True)
+        )
+
+    def _manual_run(self) -> Optional[SessionRun]:
+        snap = self._snapshot
+        if snap.source != SOURCE_MANUAL:
+            return None
+        path = str(snap.extra.get("manual_path") or primary_case_dir(snap) or "")
+        if not path or not snap.extra.get("manual_dim"):
+            return None
+        dim = str(snap.extra.get("manual_dim") or "")
+        meta = read_run_metadata(path)
+        if not dim:
+            dim = str(meta.get("dimension") or "")
+        if dim not in ("1d", "2d", "3d"):
+            dim = "2d" if snap.case_2d else "1d" if snap.case_1d else "3d"
+        mass = meta.get("mass_kg", snap.mass_kg)
+        try:
+            mass_val = float(mass) if mass is not None else None
+        except (TypeError, ValueError):
+            mass_val = None
+        center = meta.get("charge_center") or snap.charge_center
+        try:
+            center_t = tuple(float(v) for v in center[:3])
+        except (TypeError, ValueError):
+            center_t = (0.0, 0.0, 0.0)
+        return SessionRun(
+            run_id="folder",
+            sequence=int(meta.get("sequence") or 1),
+            dimension=dim,
+            case_dir=path,
+            status=str(meta.get("status") or STATUS_COMPLETED),
+            mass_kg=mass_val,
+            material_name=str(meta.get("material_name") or ""),
+            p_atm=float(meta.get("p_atm") or snap.p_atm or 101325.0),
+            hob_m=meta.get("hob_m", snap.hob_m),
+            charge_center=center_t,  # type: ignore[arg-type]
+            domain_radius=meta.get("domain_radius", snap.domain_radius_2d or snap.domain_radius_1d),
+            domain_height=meta.get("domain_height", snap.domain_height_2d),
+            cell_size=meta.get("cell_size", snap.domain_cell_2d or snap.domain_cell_1d),
+            initialization_source=str(meta.get("initialization_source") or ""),
+            source_model=str(meta.get("source_model") or ""),
+        )
 
     def _use_current(self) -> None:
         self._snapshot = RunSnapshot(source=SOURCE_CURRENT)
@@ -1211,33 +1728,70 @@ class TabValidation(QWidget):
         self._display_sync_key = None
         self._clear_validation_caches()
         self._refresh_banner()
+        self._sync_run_list()
         self._prefill_from_snapshot()
         self.refresh_catalog()
         self._schedule_redraw()
 
     def _browse_manual(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Select OpenFOAM case")
+        if path:
+            self.load_result_folder(path)
+
+    def load_result_folder(self, path: str) -> None:
         if not path:
             return
-        self._snapshot = RunSnapshot(
-            source=SOURCE_MANUAL,
-            case_2d=path,
-            case_3d=path,
-            case_1d=path,
-            last_run_1d=path,
-            last_run_2d=path,
-            last_run_3d=path,
-            mass_kg=self.spin_kb_mass.value(),
-            material_name=self.edit_cw_type.text(),
-            p_atm=self._snapshot.p_atm,
-        )
+        dim = _case_dimension(path)
+        meta = read_run_metadata(path)
+        fields = {
+            "source": SOURCE_MANUAL,
+            "p_atm": float(meta.get("p_atm") or self._snapshot.p_atm or 101325.0),
+            "extra": {"manual_dim": dim or "", "manual_path": path},
+        }
+        if dim == "1d":
+            fields["case_1d"] = path
+            fields["last_run_1d"] = path
+            fields["domain_radius_1d"] = meta.get("domain_radius")
+            fields["domain_cell_1d"] = meta.get("cell_size")
+        elif dim == "3d":
+            fields["case_3d"] = path
+            fields["last_run_3d"] = path
+            fields["hob_m"] = meta.get("hob_m")
+        elif dim == "2d":
+            fields["case_2d"] = path
+            fields["last_run_2d"] = path
+            fields["domain_radius_2d"] = meta.get("domain_radius")
+            fields["domain_height_2d"] = meta.get("domain_height")
+            fields["domain_cell_2d"] = meta.get("cell_size")
+            fields["hob_m"] = meta.get("hob_m")
+        center = meta.get("charge_center")
+        if center:
+            try:
+                fields["charge_center"] = tuple(float(v) for v in center[:3])
+            except (TypeError, ValueError):
+                pass
+        mass = meta.get("mass_kg")
+        if mass is not None:
+            try:
+                fields["mass_kg"] = float(mass)
+            except (TypeError, ValueError):
+                pass
+        material = str(meta.get("material_name") or "")
+        if material:
+            fields["material_name"] = material
+        self._snapshot = RunSnapshot(**fields)
         self._auto_plans = []
         self._auto_key = self._snapshot_cache_key()
         self._auto_defaults_key = None
         self._display_sync_key = None
         self._clear_validation_caches()
         self._refresh_banner()
+        self._sync_run_list()
         self._reload_hob_times()
+        if not dim:
+            self._set_status(
+                "This folder is not a recognized 1D, 2D, or 3D case, so it is not plotted."
+            )
         self._schedule_redraw()
 
     def _clear_validation_caches(self) -> None:
@@ -1247,6 +1801,7 @@ class TabValidation(QWidget):
         self._case_end_cache = {}
         self._remap_cache = {}
         self._numerical_cache = {}
+        self._hob_cache = {}
 
     def _latest_probe_path(self, case: str, fo: str, field: str) -> str:
         """Resolve the newest probe file. A miss is not cached.
@@ -1333,21 +1888,21 @@ class TabValidation(QWidget):
         if mode != MODE_KB:
             self._update_persistent_summary()
 
-    def _bf_peak_impulse(self, row: GaugeRow) -> Tuple[Optional[float], Optional[float], str, bool]:
+    def _bf_peak_impulse(self, row: GaugeRow) -> DisplayedHistory:
         case = case_dir_for_dim(self._snapshot, row.dim)
         if not case:
-            return None, None, "", False
+            return DisplayedHistory(None, None, None, False, False, "")
         fo = PROBE_FO[row.dim]
         p_path = self._latest_probe_path(case, fo, "p")
         i_path = self._latest_probe_path(case, fo, "impulse")
         if not p_path:
-            return None, None, "", False
+            return DisplayedHistory(None, None, None, False, False, "")
         locs, times, cols = self._parse_probe_cached(p_path)
         idx = row.index
         if row.dim in ("2d", "3d"):
             matched, reason = match_probe_to_point(locs, (row.x, row.y, row.z))
             if matched is None:
-                return None, None, reason, False
+                return DisplayedHistory(None, None, None, False, False, reason)
             idx = matched
         _t, pvals = series_for_index(times, cols, idx)
         impulse_vals = None
@@ -1355,7 +1910,7 @@ class TabValidation(QWidget):
             _li, itimes, icols = self._parse_probe_cached(i_path)
             _it, ivals = series_for_index(itimes, icols, idx)
             impulse_vals = ivals or None
-        return self._assess_probe_series(_t, pvals, impulse_vals, case)
+        return self._displayed_probe_series(_t, pvals, impulse_vals, case)
 
     def _gui_reference_identity(self) -> Tuple[str, str, str]:
         burst = self._kb_burst()
@@ -1384,16 +1939,36 @@ class TabValidation(QWidget):
                     continue
                 if plan.notes and not plan.points and not hist_note:
                     hist_note = plan.notes[-1]
+                extra = plan.extra or {}
+                run_case = str(extra.get("case_dir") or "") or case_dir_for_dim(self._snapshot, plan.dim)
+                run_status = str(extra.get("status") or "")
+                run_atm = extra.get("p_atm")
+                point_dx = extra.get("cell_size", dx_2d)
+                point_receive = receive_2d
+                if plan.dim == "2d" and str(extra.get("initialization_source") or "Direct Charge") == "Direct Charge":
+                    point_receive = None
+                elif plan.dim == "2d" and run_case:
+                    point_receive = copied_1d2d_radius_m(target_2d_case=run_case)
+                mass_s = float(plan.mass_kg) if is_finite_number(plan.mass_kg) and float(plan.mass_kg) > 0.0 else mass_ref
                 for point in plan.points:
                     rng = physical_standoff_m(
                         plan.dim,
                         (point.x, point.y, point.z),
                         plan.charge_center,
                     )
-                    if plan.dim == "2d" and not kb_propagation_eligible(rng, receive_2d, dx_2d):
+                    if plan.dim == "2d" and not kb_propagation_eligible(rng, point_receive, point_dx):
                         continue
-                    bf_p, bf_i, reason, comparable = self._bf_auto_peak_impulse(point)
-                    has_bf = histories_available(self._snapshot, plan.dim)
+                    vis = self._as_displayed(
+                        self._bf_auto_peak_impulse(
+                            point, case_dir=run_case or None, p_atm=run_atm, run_status=run_status
+                        )
+                    )
+                    reason = vis.reason
+                    comparable = vis.comparable
+                    has_bf = bool(run_case) and histories_available(
+                        dc_replace(self._snapshot, case_1d=run_case if plan.dim == "1d" else None, case_2d=run_case if plan.dim == "2d" else None, case_3d=run_case if plan.dim == "3d" else None, live_mode=plan.dim, live_case_dir=run_case),
+                        plan.dim,
+                    )
                     probe_ok = "match" not in (reason or "").lower() and "missing" not in (reason or "").lower()
                     if reason and ("match" in reason.lower() or "missing" in reason.lower()):
                         probe_ok = False
@@ -1410,19 +1985,15 @@ class TabValidation(QWidget):
                     sample = kb_overlay.sample_from_plan_point(
                         plan,
                         point,
-                        bf_peak=bf_p,
-                        bf_impulse=bf_i,
-                        comparable=comparable,
-                        validity_reason=reason,
-                        kind=kind,
-                        probe_ok=probe_ok,
+                        **self._overlay_from_displayed(vis, kind=kind, probe_ok=probe_ok),
                     )
                     overlay_samples.append(
                         dc_replace(
                             sample,
                             range_m=rng,
-                            scaled_z=scaled_z_from_r(rng, mass_ref),
-                            mass_kg=mass_ref,
+                            scaled_z=scaled_z_from_r(rng, mass_s),
+                            mass_kg=mass_s,
+                            run_label=str(extra.get("run_label") or ""),
                         )
                     )
             if "3d" in display:
@@ -1440,9 +2011,9 @@ class TabValidation(QWidget):
                         skipped_remap += 1
                         continue
                     kept_3d += 1
-                    bf_p, bf_i, reason, comparable = self._bf_peak_impulse(row)
+                    vis = self._as_displayed(self._bf_peak_impulse(row))
                     has_bf = histories_available(self._snapshot, "3d")
-                    kind = "bf" if comparable else ("planned" if not has_bf else "invalid")
+                    kind = "bf" if vis.comparable else ("planned" if not has_bf else "invalid")
                     overlay_samples.append(
                         kb_overlay.OverlaySample(
                             point_id=row.label or row.gauge_id,
@@ -1453,12 +2024,11 @@ class TabValidation(QWidget):
                             reference_source=gui_source,
                             range_m=rng,
                             scaled_z=scaled_z_from_r(rng, mass_ref),
-                            bf_peak=bf_p,
-                            bf_impulse=bf_i,
-                            comparable=comparable,
-                            validity_reason=reason,
-                            kind=kind,
-                            probe_ok=not reason or "match" not in reason.lower(),
+                            **self._overlay_from_displayed(
+                                vis,
+                                kind=kind,
+                                probe_ok=not vis.reason or "match" not in vis.reason.lower(),
+                            ),
                         )
                     )
                 if kept_3d == 0 and skipped_remap:
@@ -1480,7 +2050,7 @@ class TabValidation(QWidget):
                     continue
                 if row.dim == "3d" and not kb_propagation_eligible(rng, receive_3d, None):
                     continue
-                bf_p, bf_i, reason, comparable = self._bf_peak_impulse(row)
+                vis = self._as_displayed(self._bf_peak_impulse(row))
                 overlay_samples.append(
                     kb_overlay.OverlaySample(
                         point_id=row.label or row.gauge_id,
@@ -1491,12 +2061,11 @@ class TabValidation(QWidget):
                         reference_source=gui_source,
                         range_m=rng,
                         scaled_z=scaled_z_from_r(rng, mass_ref),
-                        bf_peak=bf_p,
-                        bf_impulse=bf_i,
-                        comparable=comparable,
-                        validity_reason=reason,
-                        kind="user",
-                        probe_ok=not reason or "match" not in reason.lower(),
+                        **self._overlay_from_displayed(
+                            vis,
+                            kind="user",
+                            probe_ok=not vis.reason or "match" not in vis.reason.lower(),
+                        ),
                     )
                 )
         groups = kb_overlay.group_samples(overlay_samples)
@@ -1560,10 +2129,10 @@ class TabValidation(QWidget):
             xval = sample.scaled_z if vs_z else rng
             if vs_z and sample.scaled_z is None and is_finite_number(mass_s) and mass_s > 0:
                 xval = rng / (mass_s ** (1.0 / 3.0))
-            show_bf_p = sample.bf_peak if sample.comparable else None
-            show_bf_i = sample.bf_impulse if sample.comparable else None
-            y_bf = pa_to_kpa(show_bf_p) if pressure_mode and show_bf_p is not None else (
-                pa_s_to_kpa_ms(show_bf_i) if (not pressure_mode and show_bf_i is not None) else None
+            plot_p = sample.bf_peak
+            plot_i = sample.bf_impulse if sample.comparable else None
+            y_bf = pa_to_kpa(plot_p) if pressure_mode and plot_p is not None else (
+                pa_s_to_kpa_ms(plot_i) if (not pressure_mode and plot_i is not None) else None
             )
             y_ref = None
             if pressure_mode and ev.ref_peak is not None:
@@ -1571,10 +2140,15 @@ class TabValidation(QWidget):
             elif (not pressure_mode) and ev.ref_impulse is not None:
                 y_ref = pa_s_to_kpa_ms(ev.ref_impulse)
             kind = sample.kind
-            source_label = {"bf": "BF", "planned": "Planned", "missing": "N/A", "user": "User", "invalid": "N/A"}.get(kind, kind)
-            samples_for_info.append((sample.point_id, sample.dim, rng, show_bf_p, show_bf_i, kind))
+            source_label = kb_overlay.reference_label(
+                sample.reference_source, sample.burst, sample.figure
+            )
+            gauge_txt = (
+                f"{sample.run_label}: {sample.point_id}" if sample.run_label else sample.point_id
+            )
+            samples_for_info.append((sample.point_id, sample.dim, rng, plot_p, plot_i, kind))
             if kind == "bf" and is_finite_number(xval) and y_bf is not None:
-                key = self._series_key(sample.dim, sample.point_id, samples_for_info)
+                key = sample.run_label or self._series_key(sample.dim, sample.point_id, samples_for_info)
                 series.setdefault(key, ([], []))
                 series[key][0].append(xval)
                 series[key][1].append(y_bf)
@@ -1586,16 +2160,33 @@ class TabValidation(QWidget):
                 series.setdefault("User Gauges", ([], []))
                 series["User Gauges"][0].append(xval)
                 series["User Gauges"][1].append(y_bf)
+            impulse_reason = sample.validity_reason or ""
+            if sample.impulse_truncated and "truncated" not in impulse_reason.lower():
+                impulse_reason = f"{impulse_reason} Impulse is truncated.".strip()
+            impulse_txt = impulse_cell_text(
+                bool(sample.comparable),
+                impulse_reason,
+                fmt(None if sample.bf_impulse is None else pa_s_to_kpa_ms(sample.bf_impulse), suffix="kPa·ms"),
+                truncated=sample.impulse_truncated,
+            )
+            peak_txt = peak_cell_text(
+                comparable=bool(sample.comparable),
+                observed_max=bool(sample.peak_is_observed_max),
+                formatted=fmt(
+                    None if sample.bf_peak is None else pa_to_kpa(sample.bf_peak),
+                    suffix="kPa",
+                ),
+            )
             self._append_table_row(
                 [
-                    sample.point_id,
+                    gauge_txt,
                     sample.dim.upper(),
                     source_label,
                     fmt(rng, suffix="m"),
-                    fmt(None if show_bf_p is None else pa_to_kpa(show_bf_p), suffix="kPa"),
+                    peak_txt,
                     fmt(None if ev.ref_peak is None else pa_to_kpa(ev.ref_peak), suffix="kPa"),
                     fmt(ev.error_peak_pct),
-                    fmt(None if show_bf_i is None else pa_s_to_kpa_ms(show_bf_i), suffix="kPa·ms"),
+                    impulse_txt,
                     fmt(None if ev.ref_impulse is None else pa_s_to_kpa_ms(ev.ref_impulse), suffix="kPa·ms"),
                     fmt(ev.error_impulse_pct),
                 ]
@@ -1607,18 +2198,20 @@ class TabValidation(QWidget):
             PLANNED_NOT_RUN: "#7f7f7f",
             "User Gauges": "#9467bd",
         }
-        for label, (xs_mark, ys_mark) in series.items():
+        palette = ("#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd", "#8c564b", "#17becf")
+        for index, (label, (xs_mark, ys_mark)) in enumerate(series.items()):
             if not xs_mark:
                 continue
             stride = marker_stride(len(xs_mark), self._plot_width_px(), self._logical_dpi())
-            face = "none" if label == PLANNED_NOT_RUN else colors.get(label, "#1f77b4")
+            color = colors.get(label, palette[index % len(palette)])
+            face = "none" if label == PLANNED_NOT_RUN else color
             ax.scatter(
                 xs_mark[::stride],
                 ys_mark[::stride],
                 s=18,
                 zorder=3,
                 facecolors=face,
-                edgecolors=colors.get(label, "#1f77b4"),
+                edgecolors=color,
                 label=label,
             )
         self._apply_kb_axes(ax, vs_z=vs_z, log_scale=self.radio_kb_log.isChecked(), pressure_mode=pressure_mode)
@@ -1716,6 +2309,7 @@ class TabValidation(QWidget):
         charge = self._snapshot.material_name or "—"
         mass = float(self.spin_kb_mass.value())
         if self._auto_sampling():
+            run_lines = [run.label() for run in self._plot_runs()]
             shown = self._display_dims()
             plans = [plan for plan in self._collect_auto_plans() if plan.dim in shown]
             rmin = min((p.r_min for p in plans), default=None)
@@ -1726,9 +2320,9 @@ class TabValidation(QWidget):
             range_txt = "N/A" if rmin is None or rmax is None else f"{rmin:.3g} – {rmax:.3g} m"
             n_bf = sum(1 for item in samples if item[-1] == "bf")
             n_plan = sum(1 for item in samples if item[-1] == "planned")
+            identity = "\n".join(run_lines) if run_lines else f"Charge: {charge}\nMass: {mass:.4g} kg"
             self.lbl_kb_info.setText(
-                f"Charge: {charge}\n"
-                f"Mass: {mass:.4g} kg\n"
+                f"{identity}\n"
                 f"Validation range: {range_txt}\n"
                 f"Reference: {ref_label}\n"
                 f"Automatic points: {npts}"
@@ -1864,8 +2458,25 @@ class TabValidation(QWidget):
         if ax.get_legend_handles_labels()[0]:
             ax.legend(loc="upper right")
         self.plot_canvas.draw_idle()
-        bf_p = max(pvals) if pvals else None
-        bf_i = ivals[-1] if ivals else None
+        vis = DisplayedHistory(None, None, None, False, False, "")
+        if times and pvals:
+            run_status = ""
+            for run in getattr(self._snapshot, "session_runs", ()) or ():
+                if run.case_dir == case:
+                    run_status = run.status
+            # pvals are already overpressure, so the atmosphere offset must not be applied again.
+            vis = self._displayed_probe_series(
+                times,
+                pvals,
+                ivals,
+                case,
+                p_atm=0.0,
+                run_status=run_status,
+            )
+        bf_p = vis.captured_peak_pa if vis.captured_peak_pa is not None else vis.observed_max_pa
+        bf_i = vis.impulse_pa_s
+        impulse_reason = vis.reason
+        impulse_comparable = vis.comparable
         self._init_table(["Metric", "BF", "CONWEP", "Difference", "Error %"])
         rows = [
             ("Peak Pressure", bf_p, result.peak_pressure.value_si, "kPa", pa_to_kpa),
@@ -1876,18 +2487,53 @@ class TabValidation(QWidget):
         for name, bf, ref, unit, conv in rows:
             bf_d = None if bf is None else conv(bf)
             ref_d = None if ref is None else conv(ref)
-            diff = None if bf is None or ref is None else bf_d - ref_d
+            comparable_metric = impulse_comparable and bf is not None
+            diff = None if (not comparable_metric) or ref is None else bf_d - ref_d
+            bf_txt = fmt(bf_d, suffix=unit)
+            err_txt = fmt(relative_error_percent(bf, ref) if comparable_metric else None)
+            if name == "Peak Pressure":
+                bf_txt = peak_cell_text(
+                    comparable=impulse_comparable,
+                    observed_max=vis.captured_peak_pa is None and vis.observed_max_pa is not None,
+                    formatted=bf_txt,
+                )
+                if vis.captured_peak_pa is None:
+                    diff = None
+                    err_txt = fmt(None)
+            if name == "Positive Impulse":
+                bf_txt = impulse_cell_text(
+                    impulse_comparable,
+                    impulse_reason,
+                    bf_txt,
+                    truncated=vis.impulse_truncated,
+                )
+                if bf_txt == "truncated":
+                    diff = None
+                    err_txt = fmt(None)
             self._append_table_row(
                 [
                     name,
-                    fmt(bf_d, suffix=unit),
+                    bf_txt,
                     fmt(ref_d, suffix=unit),
                     fmt(diff, suffix=unit),
-                    fmt(relative_error_percent(bf, ref)),
+                    err_txt,
                 ]
             )
 
+    def _focus_run(self, dimension: str) -> Optional[SessionRun]:
+        matches = [run for run in self._plot_runs() if run.dimension == dimension]
+        return matches[-1] if matches else None
+
     def _hob_case(self) -> Optional[str]:
+        dimension = "2d" if self.radio_hob_2d.isChecked() else "3d"
+        run = self._focus_run(dimension)
+        if run is not None:
+            others = [item.label() for item in self._plot_runs() if item.run_id != run.run_id]
+            if others and not self.lbl_status.text():
+                self._set_status(
+                    f"HOB shows {run.label()}. Not on this plot: {'; '.join(others)}."
+                )
+            return run.case_dir
         if self.radio_hob_2d.isChecked():
             return case_dir_for_dim(self._snapshot, "2d")
         return case_dir_for_dim(self._snapshot, "3d")
@@ -1914,8 +2560,28 @@ class TabValidation(QWidget):
             "Temperature": "T",
         }.get(self.combo_hob_field.currentText(), "p")
 
+    def _hob_cache_key(self, case: str, times: Sequence) -> str:
+        kwargs = self._hob_load_kwargs()
+        return "|".join(
+            (
+                os.path.normpath(case or ""),
+                self._hob_field_name(),
+                str(kwargs.get("plane") or ""),
+                str(kwargs.get("origin") or ""),
+                hob_engine.DETECTION_VERSION,
+                str(tuple(times)),
+            )
+        )
+
     def _reload_hob_times(self) -> None:
         case = self._hob_case()
+        prev = str(self._hob_cache.get("case") or "")
+        now = os.path.normpath(case or "")
+        if prev and now and prev != now:
+            self._hob_cache.pop("trajectory", None)
+            self._hob_cache.pop("key", None)
+            self.lbl_hob_progress.setText("")
+        self._hob_cache["case"] = now
         self.combo_hob_time.blockSignals(True)
         self.slider_hob.blockSignals(True)
         self.combo_hob_time.clear()
@@ -1958,20 +2624,28 @@ class TabValidation(QWidget):
         if not times:
             self._set_status(MISSING_CURRENT_RUN)
             return
-        cache_key = f"{os.path.normpath(case)}|p|{tuple(times)}"
+        cache_key = self._hob_cache_key(case, times)
         cached = self._hob_cache.get(cache_key)
         if cached is not None:
-            self._hob_cache["trajectory"] = cached
             self._hob_cache["key"] = cache_key
-            self.lbl_hob_progress.setText("Using cached trajectory.")
+            self.lbl_hob_progress.setText("Using cached trajectory for this run and settings.")
             self._schedule_redraw()
             return
+        self._hob_cache.pop("trajectory", None)
+        self.lbl_hob_progress.setText("Detecting fronts…")
         if self._hob_worker is not None:
             self._hob_worker.cancel()
         z_g = 0.0
         kwargs = self._hob_load_kwargs()
         worker = HobExtractWorker(
-            case, times, "p", z_g, plane=kwargs["plane"], origin=kwargs["origin"]
+            case,
+            times,
+            "p",
+            z_g,
+            plane=kwargs["plane"],
+            origin=kwargs["origin"],
+            charge_z=self._hob_height_m(),
+            p_atm=float(self._snapshot.p_atm or 101325.0),
         )
         worker.progress.connect(lambda pct, msg: self.lbl_hob_progress.setText(f"{pct}% {msg}"))
         worker.finished_ok.connect(lambda samples, key=cache_key: self._hob_done(samples, key))
@@ -1983,7 +2657,6 @@ class TabValidation(QWidget):
         if key:
             self._hob_cache[key] = samples
             self._hob_cache["key"] = key
-        self._hob_cache["trajectory"] = samples
         self.lbl_hob_progress.setText("Detection finished.")
         self._schedule_redraw()
 
@@ -2000,7 +2673,23 @@ class TabValidation(QWidget):
         hob = self._snapshot.hob_m
         if is_finite_number(hob) and float(hob) > 0.0:
             return float(hob)
+        run = self._focus_run("2d" if self.radio_hob_2d.isChecked() else "3d")
+        if run is not None and is_finite_number(run.hob_m) and float(run.hob_m) > 0.0:
+            return float(run.hob_m)
+        cc = self._snapshot.charge_center
+        if cc and is_finite_number(cc[1]) and float(cc[1]) > 0.0:
+            return float(cc[1])
         return None
+
+    def _hob_extract(self, r, z, p):
+        return hob_engine.extract_fronts(
+            r,
+            z,
+            p,
+            z_ground=0.0,
+            charge_z=self._hob_height_m(),
+            p_atm=float(self._snapshot.p_atm or 101325.0),
+        )
 
     def _draw_hob(self) -> None:
         sax = self.spatial_canvas.axes
@@ -2017,36 +2706,103 @@ class TabValidation(QWidget):
             return
         tval, label = data
         field = self._hob_field_name()
-        r, z, p, err = load_pressure_rz(case, label, field, **self._hob_load_kwargs())
+        ground_ok, ground_reason = hob_engine.ground_reflection_compatible(case)
+        r, z, p, err = load_pressure_rz(
+            case, label, field, p_atm=float(self._snapshot.p_atm or 101325.0), **self._hob_load_kwargs()
+        )
+        spatial_ok = bool(r is not None and p is not None and not err)
+        offset_s = remap_time_offset_s(case)
+        time_title = f"{field} @ {s_to_ms(tval):.4g} ms solver"
+        if offset_s > 0.0:
+            time_title += f" · physical {s_to_ms(float(tval) + offset_s):.4g} ms"
         if err:
             self._set_status(err)
         elif r is not None:
-            fronts = hob_engine.extract_fronts(r, z, p, z_ground=0.0)
-            sax.pcolormesh(fronts.r, fronts.z, fronts.pressure, shading="auto")
-            if np.isfinite(fronts.r_shock).any():
-                sax.plot(fronts.r_shock, fronts.z_shock, "w-", label="Shock front")
-            if fronts.triple_point:
-                sax.plot([fronts.triple_point[0]], [fronts.triple_point[1]], "rx", label="Triple Point")
-            sax.set_xlabel("r [m]")
-            sax.set_ylabel("z [m]")
-            sax.set_title(f"{field} @ {s_to_ms(tval):.4g} ms")
-            sax.legend(loc="best")
-        samples = self._hob_cache.get("trajectory") or []
+            try:
+                fronts = self._hob_extract(r, z, p)
+            except Exception as exc:
+                fronts = hob_engine._empty_fronts(str(exc) or hob_engine.INSUFFICIENT_HOB_SAMPLES)
+            if fronts.r.size == 0:
+                self._set_status(fronts.reason or hob_engine.INSUFFICIENT_HOB_SAMPLES)
+            else:
+                plotted = False
+                if fronts.structured and fronts.pressure.ndim == 2:
+                    r_e, z_e = structured_cell_edges(fronts.r, fronts.z)
+                    sax.pcolormesh(r_e, z_e, fronts.pressure, shading="flat")
+                    plotted = True
+                if not plotted:
+                    p_arr = np.asarray(p, dtype=float).ravel()
+                    polys = cell_polygons_rz(case, label, n_cells=int(p_arr.size))
+                    verts = []
+                    vals = []
+                    if len(polys) == int(p_arr.size):
+                        for poly, val in zip(polys, p_arr):
+                            if getattr(poly, "ndim", 0) == 2 and poly.shape[0] >= 3:
+                                verts.append(poly)
+                                vals.append(val)
+                    if verts:
+                        coll = PolyCollection(
+                            verts,
+                            array=np.asarray(vals, dtype=float),
+                            cmap="viridis",
+                            edgecolors="none",
+                        )
+                        sax.add_collection(coll)
+                        sax.set_xlim(float(np.min(r)), float(np.max(r)))
+                        sax.set_ylim(float(np.min(z)), float(np.max(z)))
+                        plotted = True
+                if not plotted:
+                    sax.tripcolor(
+                        np.asarray(r).ravel(),
+                        np.asarray(z).ravel(),
+                        np.asarray(p).ravel(),
+                        shading="flat",
+                    )
+                if np.isfinite(fronts.r_shock).any():
+                    sax.plot(fronts.r_shock, fronts.z_shock, "w-", lw=1.2, label="Shock front")
+                if fronts.triple_point and ground_ok:
+                    sax.plot([fronts.triple_point[0]], [fronts.triple_point[1]], "rx", label="Triple Point")
+                sax.set_xlabel("r [m]")
+                sax.set_ylabel("z [m]")
+                sax.set_title(time_title)
+                if sax.get_legend_handles_labels()[0]:
+                    sax.legend(loc="best")
+            if not ground_ok:
+                self._set_status(ground_reason)
+            elif fronts.reason and fronts.r.size > 0:
+                self._set_status(fronts.reason)
+        times_now = [self.combo_hob_time.itemData(i) for i in range(self.combo_hob_time.count())]
+        cache_now = self._hob_cache_key(case, times_now) if times_now else ""
+        samples = self._hob_cache.get(cache_now) or []
+        if self._hob_cache.get("key") != cache_now:
+            samples = []
         kind = self.combo_hob_kind.currentText()
         hob_m = self._hob_height_m()
         mass_kg = self._hob_mass_kg()
         ufc_xs, ufc_ys = ufc_hob.reference_curve(hob_m=hob_m, mass_kg=mass_kg)
-        if kind.startswith("Triple") and samples:
-            _t, xs, hs = hob_engine.trajectory(samples)
-            ax.plot(xs, hs, "o-", label="BF extracted trajectory")
-            if ufc_xs:
-                ax.plot(ufc_xs, ufc_ys, "--", label="UFC 3-340-02 Figure 2-13")
-            else:
-                ev0 = ufc_hob.lookup_mach_stem_height(0.0, hob_m=hob_m, mass_kg=mass_kg)
-                self._set_status(ev0.unavailable_reason or ufc_hob.REQUIRED_CHART)
-            ax.set_xlabel("Ground Range [m]")
-            ax.set_ylabel("Triple-Point Height [m]")
-            ax.legend(loc="best")
+        if kind.startswith("Triple"):
+            if not ground_ok:
+                self._set_status(ground_reason)
+            elif samples:
+                _t, xs, hs = hob_engine.trajectory(samples)
+                n_valid = len(xs)
+                traj_label = "BF extracted trajectory" if n_valid > 1 else "BF extracted point"
+                if not spatial_ok:
+                    traj_label += " (cached; spatial field unavailable)"
+                    self.lbl_hob_progress.setText(
+                        "Cached trajectory is historical and is not a verified result for this time."
+                    )
+                if n_valid:
+                    ax.plot(xs, hs, "o-" if n_valid > 1 else "o", label=traj_label)
+                if ufc_xs:
+                    ax.plot(ufc_xs, ufc_ys, "--", label="UFC 3-340-02 Figure 2-13")
+                else:
+                    ev0 = ufc_hob.lookup_mach_stem_height(1.0, hob_m=hob_m, mass_kg=mass_kg)
+                    self._set_status(ev0.unavailable_reason or ufc_hob.REQUIRED_CHART)
+                ax.set_xlabel("Ground Range [m]")
+                ax.set_ylabel("Triple-Point Height [m]")
+                if ax.get_legend_handles_labels()[0]:
+                    ax.legend(loc="best")
         elif kind.startswith("Shock") and samples:
             times = [s.time_s for s in samples if s.x_tp is not None]
             xs = [s.x_tp for s in samples if s.x_tp is not None]
@@ -2071,7 +2827,9 @@ class TabValidation(QWidget):
                 self._set_status("UFC Figure 2-7: N/A — charge mass is required.")
         elif "Fig 2-9" in kind or "Fig 2-10" in kind:
             figure = ufc_ground.FIGURE_PRESSURE if "2-9" in kind else ufc_ground.FIGURE_IMPULSE
-            if hob_m and mass_kg:
+            if not ground_ok:
+                self._set_status(ground_reason)
+            elif hob_m and mass_kg:
                 gx, gy = ufc_ground.reference_curve_vs_range(figure, hob_m=hob_m, mass_kg=mass_kg)
                 if gx:
                     if figure == ufc_ground.FIGURE_PRESSURE:
@@ -2082,10 +2840,19 @@ class TabValidation(QWidget):
                         ax.set_ylabel("Reflected impulse [kPa·ms]")
                     ax.set_xlabel("Ground Range [m]")
                     if r is not None and p is not None:
-                        fronts = hob_engine.extract_fronts(r, z, p, z_ground=0.0)
-                        j = int(np.argmin(np.abs(fronts.z[0, :] - fronts.z_ground)))
-                        ax.plot(fronts.r[:, j], [pa_to_kpa(v - self._snapshot.p_atm) for v in fronts.pressure[:, j]],
-                                "o", ms=3, label="BF at ground (current time)")
+                        try:
+                            ground_fronts = self._hob_extract(r, z, p)
+                        except Exception:
+                            ground_fronts = hob_engine._empty_fronts(hob_engine.INSUFFICIENT_HOB_SAMPLES)
+                        if ground_fronts.structured and ground_fronts.pressure.ndim == 2:
+                            j = int(np.argmin(np.abs(ground_fronts.z[:, 0] - ground_fronts.z_ground)))
+                            ax.plot(
+                                ground_fronts.r[j, :],
+                                [pa_to_kpa(v - self._snapshot.p_atm) for v in ground_fronts.pressure[j, :]],
+                                "o",
+                                ms=3,
+                                label="BF at ground (current time)",
+                            )
                     ax.legend(loc="best")
                 else:
                     evg = ufc_ground.lookup(
@@ -2098,7 +2865,7 @@ class TabValidation(QWidget):
             samples_tp = hob_engine.trajectory(samples) if samples else ((), (), ())
             r_tp = samples_tp[1][-1] if samples_tp[1] else None
             if r_tp is None and r is not None and p is not None:
-                fronts = hob_engine.extract_fronts(r, z, p, z_ground=0.0)
+                fronts = self._hob_extract(r, z, p)
                 if fronts.triple_point:
                     r_tp = fronts.triple_point[0]
             if r_tp is None or hob_m is None or mass_kg is None:
@@ -2126,23 +2893,40 @@ class TabValidation(QWidget):
         self._init_table(["Item", "BF", "UFC", "Difference", "Error %"])
         tp = None
         fronts = None
-        if r is not None and p is not None:
-            fronts = hob_engine.extract_fronts(r, z, p, z_ground=0.0)
-            tp = fronts.triple_point
+        if not ground_ok:
+            self._append_table_row(["Reflection setup", ground_reason, "", "", ""])
+        elif err:
+            self._append_table_row(["Spatial field", err, "", "", ""])
+        elif r is not None and p is not None:
+            try:
+                fronts = self._hob_extract(r, z, p)
+            except Exception as exc:
+                fronts = hob_engine._empty_fronts(str(exc) or hob_engine.INSUFFICIENT_HOB_SAMPLES)
+            tp = None if fronts.r.size == 0 else fronts.triple_point
             self._append_table_row(["Triple Point", "N/A" if tp is None else f"{tp[0]:.4g}, {tp[1]:.4g} m", "", "", ""])
-            self._append_table_row(["Mach stem height", fmt(fronts.mach_stem_height, suffix="m"), "", "", ""])
-            self._append_table_row(["Detection", fronts.reason or ("ok" if tp else "N/A"), "", "", ""])
-        ufc_ev = ufc_hob.lookup_mach_stem_height(
-            float(tp[0]) if tp else 0.0, hob_m=hob_m, mass_kg=mass_kg
-        )
-        bf_hm = None if tp is None else (tp[1] if fronts is None else fronts.mach_stem_height)
+            self._append_table_row(["Mach stem height", fmt(None if fronts.r.size == 0 else fronts.mach_stem_height, suffix="m"), "", "", ""])
+            self._append_table_row(["Detection", fronts.reason or ("ok" if tp else hob_engine.NO_TRIPLE_POINT_YET), "", "", ""])
+            if offset_s > 0.0:
+                self._append_table_row(["Physical time", f"{s_to_ms(float(tval) + offset_s):.4g} ms", "", "", ""])
+        if tp is None:
+            ufc_ev = ufc_hob.UfcHobEval(
+                ground_range_m=None,
+                hm_m=None,
+                band=None,
+                provenance=ufc_hob.UFC_HOB_PROVENANCE,
+                unavailable_reason="UFC 3-340-02 Figure 2-13: N/A — no identified triple-point ground range.",
+            )
+        else:
+            ufc_ev = ufc_hob.lookup_mach_stem_height(float(tp[0]), hob_m=hob_m, mass_kg=mass_kg)
+        bf_hm = None if (not ground_ok or tp is None) else (None if fronts is None else fronts.mach_stem_height)
+        ht_err = None if (not ground_ok or tp is None) else relative_error_percent(bf_hm, ufc_ev.hm_m)
         self._append_table_row(
             [
                 "UFC 3-340-02 Figure 2-13 HT",
                 fmt(bf_hm, suffix="m"),
                 fmt(ufc_ev.hm_m, suffix="m") if ufc_ev.hm_m is not None else (ufc_ev.unavailable_reason or "N/A"),
                 fmt(None if bf_hm is None or ufc_ev.hm_m is None else bf_hm - ufc_ev.hm_m, suffix="m"),
-                fmt(relative_error_percent(bf_hm, ufc_ev.hm_m)),
+                fmt(ht_err),
             ]
         )
         mach_region = tp is not None
@@ -2153,10 +2937,10 @@ class TabValidation(QWidget):
             rho1=float(self.spin_rh_rho.value()),
             gamma=float(self.spin_rh_gamma.value()),
         )
-        self._append_table_row(["RH Mach", fmt(shock.mach) if shock.mach is not None else (shock.unavailable_reason or "N/A")])
-        self._append_table_row(["RH p2", fmt(shock.p2, suffix="Pa")])
-        self._append_table_row(["RH ρ2", fmt(shock.rho2, suffix="kg/m³")])
-        self._append_table_row(["RH u2n", fmt(shock.u2_normal, suffix="m/s")])
+        self._append_table_row(["RH Mach (user Us)", fmt(shock.mach) if shock.mach is not None else (shock.unavailable_reason or "N/A")])
+        self._append_table_row(["RH p2 (user inputs)", fmt(shock.p2, suffix="Pa")])
+        self._append_table_row(["RH ρ2 (user inputs)", fmt(shock.rho2, suffix="kg/m³")])
+        self._append_table_row(["RH u2n (user inputs)", fmt(shock.u2_normal, suffix="m/s")])
         if mach_region:
             self._append_table_row(["Oblique shock", "N/A — Mach-reflection region (triple point detected)"])
         else:
@@ -2193,6 +2977,16 @@ class TabValidation(QWidget):
         ax = self.plot_canvas.axes
         ax.clear()
         if self.combo_remap_mode.currentIndex() == 0:
+            if self._2d_direct_charge(self._snapshot):
+                self._set_status(
+                    "This 2D case is Direct Charge. There is no 1D remap to compare."
+                )
+                self.lbl_remap_times.setText(
+                    "Source Time: N/A\nTarget Initialization Time: N/A\nDelta t: N/A"
+                )
+                self._init_table(["Metric", "Value"])
+                self.plot_canvas.draw_idle()
+                return
             target = case_dir_for_dim(self._snapshot, "2d")
             src, st, tt, msg = remap_engine.resolve_1d_to_2d(
                 target_case=target or "",
@@ -2341,36 +3135,47 @@ class TabValidation(QWidget):
     def _draw_numerical(self) -> None:
         ax = self.plot_canvas.axes
         ax.clear()
-        case = primary_case_dir(self._snapshot)
-        dim = ""
-        if case:
-            dim = "2d"
-            if case_dir_for_dim(self._snapshot, "3d") == case:
-                dim = "3d"
-            elif case_dir_for_dim(self._snapshot, "1d") == case:
-                dim = "1d"
-            live = str(self._snapshot.live_mode or "").strip().lower()
-            if live in ("1d", "2d", "3d"):
-                dim = live
-            elif self._snapshot.live_mode:
-                dim = {"1D": "1d", "2D": "2d", "3D": "3d"}.get(self._snapshot.live_mode, dim)
-        keep = self._snapshot.keep_openfoam_2d if dim == "2d" else self._snapshot.keep_openfoam_3d
-        log_path = os.path.join(case, "log.blastFoam") if case else ""
-        try:
-            log_mtime = os.path.getmtime(log_path) if log_path and os.path.isfile(log_path) else None
-        except OSError:
-            log_mtime = None
-        num_key = (case, dim, keep, log_mtime, id(self._snapshot.output_options))
-        if self._numerical_cache.get("key") == num_key:
-            report = self._numerical_cache["report"]
+        runs = self._plot_runs()
+        if runs:
+            targets = [(run.label(), run.case_dir, run.dimension) for run in runs]
         else:
-            report = numerical_engine.build_report(
-                case or "",
-                dim=dim,
-                options=self._snapshot.output_options,
-                keep_openfoam_time_folders=keep,
-            )
-            self._numerical_cache = {"key": num_key, "report": report}
+            case = primary_case_dir(self._snapshot)
+            dim = ""
+            if case:
+                dim = "2d"
+                if case_dir_for_dim(self._snapshot, "3d") == case:
+                    dim = "3d"
+                elif case_dir_for_dim(self._snapshot, "1d") == case:
+                    dim = "1d"
+                live = str(self._snapshot.live_mode or "").strip().lower()
+                if live in ("1d", "2d", "3d"):
+                    dim = live
+                elif self._snapshot.live_mode:
+                    dim = {"1D": "1d", "2D": "2d", "3D": "3d"}.get(self._snapshot.live_mode, dim)
+            targets = [("", case or "", dim)]
+        reports = []
+        missing = []
+        for label, case, dim in targets:
+            keep = self._snapshot.keep_openfoam_2d if dim == "2d" else self._snapshot.keep_openfoam_3d
+            log_path = os.path.join(case, "log.blastFoam") if case else ""
+            try:
+                log_mtime = os.path.getmtime(log_path) if log_path and os.path.isfile(log_path) else None
+            except OSError:
+                log_mtime = None
+            num_key = (case, dim, keep, log_mtime, id(self._snapshot.output_options), label)
+            cached = self._numerical_cache.get(num_key)
+            if cached is None:
+                cached = numerical_engine.build_report(
+                    case or "",
+                    dim=dim,
+                    options=self._snapshot.output_options,
+                    keep_openfoam_time_folders=keep,
+                )
+                self._numerical_cache[num_key] = cached
+            reports.append((label, cached))
+            if not case:
+                missing.append(f"{label or 'Current run'} has no case.")
+        report = reports[-1][1] if reports else numerical_engine.build_report("", dim="")
         if report.foam_fatal or report.fpe:
             self._set_status(
                 "; ".join([n for n in report.notes if n] + [
@@ -2386,20 +3191,44 @@ class TabValidation(QWidget):
                 level = "info"
             self._set_status(note, level)
         choice = self.combo_num_plot.currentText()
+        for label, item in reports:
+            prefix = f"{label} " if label else ""
+            if "Courant" in choice:
+                if item.courant.time and item.courant.values:
+                    ax.plot(
+                        [s_to_ms(t) for t in item.courant.time],
+                        item.courant.values,
+                        label=f"{prefix}max Co".strip(),
+                    )
+                elif label:
+                    missing.append(f"{label} has no Courant series.")
+            elif "deltaT" in choice:
+                if item.delta_t.time and item.delta_t.values:
+                    ax.plot(
+                        [s_to_ms(t) for t in item.delta_t.time],
+                        item.delta_t.values,
+                        label=f"{prefix}deltaT".strip(),
+                    )
+                elif label:
+                    missing.append(f"{label} has no deltaT series.")
+            elif item.cells.time and item.cells.values:
+                ax.plot(
+                    [s_to_ms(t) for t in item.cells.time],
+                    item.cells.values,
+                    label=f"{prefix}cells".strip(),
+                )
+            elif label:
+                missing.append(f"{label} has no cell-count series.")
         if "Courant" in choice:
-            if report.courant.time and report.courant.values:
-                ax.plot([s_to_ms(t) for t in report.courant.time], report.courant.values, label="max Co")
             if report.max_co_configured is not None:
                 ax.axhline(report.max_co_configured, color="#888888", linestyle="--", label="maxCo")
             ax.set_ylabel("Courant Number")
         elif "deltaT" in choice:
-            if report.delta_t.time and report.delta_t.values:
-                ax.plot([s_to_ms(t) for t in report.delta_t.time], report.delta_t.values, label="deltaT")
             ax.set_ylabel("deltaT [s]")
         else:
-            if report.cells.time and report.cells.values:
-                ax.plot([s_to_ms(t) for t in report.cells.time], report.cells.values, label="cells")
             ax.set_ylabel("Total Cells")
+        if missing and not self.lbl_status.text():
+            self._set_status(" ".join(missing))
         ax.set_xlabel("Time [ms]")
         if ax.get_legend_handles_labels()[0]:
             ax.legend(loc="best")

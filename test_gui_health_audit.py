@@ -119,7 +119,7 @@ class GuiLifecycleTests(unittest.TestCase):
         )
         window.status_bar.set_status.assert_called_with("Interrupted", "#e67e22")
 
-    def test_solver_stop_terminates_solver_and_reconstruct_process_trees(self):
+    def test_solver_interrupt_cleans_children_and_grants_solver_write_grace(self):
         runner = SolverRunner(".", cores=2)
         runner._proc = mock.Mock()
         runner._proc.poll.return_value = None
@@ -127,14 +127,18 @@ class GuiLifecycleTests(unittest.TestCase):
         runner._reconstruct_proc.poll.return_value = None
         reconstruct = runner._reconstruct_proc
 
-        with mock.patch("solver_runner.terminate_process_tree") as terminate:
+        with mock.patch("solver_runner.terminate_process_tree") as terminate, \
+             mock.patch("solver_runner.request_solver_write_and_stop", return_value=True), \
+             mock.patch("solver_runner.time.monotonic", side_effect=[100., 111.]):
             runner.stop()
-
-        self.assertEqual(
-            terminate.call_args_list,
-            [mock.call(runner._proc), mock.call(reconstruct)],
-        )
-        self.assertFalse(runner.keep_running)
+            terminate.assert_not_called()
+            runner._maybe_stop_after_manual_request()
+            terminate.assert_called_once_with(reconstruct)
+            runner._maybe_stop_after_manual_request()
+            self.assertEqual(terminate.call_args_list,
+                             [mock.call(reconstruct), mock.call(runner._proc)])
+        self.assertIsNone(runner._reconstruct_proc)
+        self.assertTrue(runner.keep_running)
 
     def test_stop_before_reconstruct_launch_prevents_new_child(self):
         with tempfile.TemporaryDirectory() as root:

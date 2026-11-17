@@ -1,0 +1,290 @@
+{
+  "rule": "validation only; do not retune physics",
+  "generated": [
+    {
+      "kind": "scaled_distance_matrix",
+      "cases": [
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\matrix\\far\\tnt_1kg_ig_far",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 25.0,
+          "cell_size_m": 0.005,
+          "end_time_s": 0.1,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            8.0,
+            12.0,
+            16.0,
+            20.0,
+            25.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\matrix\\far\\tnt_1kg_jwl_far",
+          "source_model": "JWL_DETONATION",
+          "radius_m": 25.0,
+          "cell_size_m": 0.005,
+          "end_time_s": 0.1,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            8.0,
+            12.0,
+            16.0,
+            20.0,
+            25.0
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "resolution",
+      "cases": [
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\ig\\tnt_1kg_ig_dx4mm",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 1.2,
+          "cell_size_m": 0.004,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\ig\\tnt_1kg_ig_dx2mm",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 1.2,
+          "cell_size_m": 0.002,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\ig\\tnt_1kg_ig_dx1mm",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 1.2,
+          "cell_size_m": 0.001,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.01,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\ig\\tnt_1kg_ig_dx0.5mm",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 1.2,
+          "cell_size_m": 0.0005,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.005,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\ig\\tnt_1kg_ig_dx0.25mm",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 1.2,
+          "cell_size_m": 0.00025,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.002635590497809264,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\jwl\\tnt_1kg_jwl_dx2mm",
+          "source_model": "JWL_DETONATION",
+          "radius_m": 1.2,
+          "cell_size_m": 0.002,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\jwl\\tnt_1kg_jwl_dx1mm",
+          "source_model": "JWL_DETONATION",
+          "radius_m": 1.2,
+          "cell_size_m": 0.001,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.01,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\resolution\\jwl\\tnt_1kg_jwl_dx0.5mm",
+          "source_model": "JWL_DETONATION",
+          "radius_m": 1.2,
+          "cell_size_m": 0.0005,
+          "end_time_s": 0.0015,
+          "r_min_m": 0.005,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "mass_scaling",
+      "cases": [
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_a\\tnt_0.1kg_ig_A",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 2.3207944168063896,
+          "cell_size_m": 0.0009283177667225559,
+          "end_time_s": 0.005569906600335335,
+          "r_min_m": 0.00489333096984297,
+          "maxCo": 0.5,
+          "mass_kg": 0.1,
+          "gauges_m": [
+            0.13924766500838337,
+            0.27849533001676674,
+            0.4641588833612779,
+            0.9283177667225558,
+            1.8566355334451117
+          ],
+          "series": "A"
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_b\\tnt_0.1kg_ig_B",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 2.0887149751257508,
+          "cell_size_m": 0.001,
+          "end_time_s": 0.006,
+          "r_min_m": 0.00489333096984297,
+          "maxCo": 0.5,
+          "mass_kg": 0.1,
+          "gauges_m": [
+            0.13924766500838337,
+            0.27849533001676674,
+            0.4641588833612779,
+            0.9283177667225558,
+            1.8566355334451117
+          ],
+          "series": "B"
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_a\\tnt_1kg_ig_A",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 5.0,
+          "cell_size_m": 0.002,
+          "end_time_s": 0.012,
+          "r_min_m": 0.010542361991237056,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0,
+            2.0,
+            4.0
+          ],
+          "series": "A"
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_b\\tnt_1kg_ig_B",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 4.5,
+          "cell_size_m": 0.001,
+          "end_time_s": 0.012,
+          "r_min_m": 0.01,
+          "maxCo": 0.5,
+          "mass_kg": 1.0,
+          "gauges_m": [
+            0.3,
+            0.6,
+            1.0,
+            2.0,
+            4.0
+          ],
+          "series": "B"
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_a\\tnt_10kg_ig_A",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 10.77217345015942,
+          "cell_size_m": 0.004308869380063768,
+          "end_time_s": 0.025853216280382608,
+          "r_min_m": 0.02271283038879472,
+          "maxCo": 0.5,
+          "mass_kg": 10.0,
+          "gauges_m": [
+            0.6463304070095651,
+            1.2926608140191302,
+            2.154434690031884,
+            4.308869380063768,
+            8.617738760127535
+          ],
+          "series": "A"
+        },
+        {
+          "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\mass\\series_b\\tnt_10kg_ig_B",
+          "source_model": "IG_ISOTHERMAL_BURST",
+          "radius_m": 9.694956105143477,
+          "cell_size_m": 0.001,
+          "end_time_s": 0.025853216280382608,
+          "r_min_m": 0.01,
+          "maxCo": 0.5,
+          "mass_kg": 10.0,
+          "gauges_m": [
+            0.6463304070095651,
+            1.2926608140191302,
+            2.154434690031884,
+            4.308869380063768,
+            8.617738760127535
+          ],
+          "series": "B"
+        }
+      ]
+    }
+  ]
+}

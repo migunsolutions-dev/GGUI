@@ -36,6 +36,10 @@ class OverlaySample:
     validity_reason: str = ""
     kind: str = "planned"
     probe_ok: bool = True
+    run_label: str = ""
+    observed_peak: Optional[float] = None
+    peak_is_observed_max: bool = False
+    impulse_truncated: bool = False
 
 
 @dataclass(frozen=True)

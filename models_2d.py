@@ -63,7 +63,7 @@ class CaseInputs2D:
     initialization_source: str = "Direct Charge"  # Direct Charge | From 1D
     # Persisted model id. Blank/missing stays JWL so older projects still open.
     source_model: str = "JWL_DETONATION"
-    charge_shape: str = "Sphere"  # Sphere | Cylinder
+    charge_shape: str = "Sphere"  # Sphere | Hemisphere | Cylinder
     charge_center_r: float = 0.0  # locked; validated to exactly zero
     height_of_burst: float = 0.5
     detonation_radius: float = 0.0  # locked; validated to exactly zero
@@ -100,6 +100,8 @@ class CaseInputs2D:
 
     # Mesh mode.
     mesh_mode: str = "Dynamic Mesh (AMR)"  # exact axisymmetricCharge tutorial path
+    # Fixed-mesh Direct Charge only. Old projects stay whole-cell.
+    partial_cell_initialization: bool = False
 
     # Startup direct-charge refinement; canonical defaults come from charge_seed_plan.py.
     charge_seed_mode: str = SEED_MODE_AUTO

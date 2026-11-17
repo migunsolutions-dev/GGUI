@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import logging
+from geometry_units import stl_scale_to_metres
 import numpy as np
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QFrame, QLabel, QSizePolicy
@@ -53,6 +54,7 @@ class ObstacleItem:
     ox: float
     oy: float
     oz: float
+    units: str = "m"
 
 @dataclass
 class FieldViewSettings:
@@ -345,21 +347,7 @@ class BlastViewerWidget(QWidget):
         self._plotter.add_mesh(box, style='wireframe', color='black', line_width=2)
         
         # 2. Charge
-        cx, cy, cz, shape, mass, rho = charge_data
-        vol = mass / rho
-        if shape == "Sphere":
-            import math
-            r = (3 * vol / (4 * math.pi)) ** (1 / 3)
-            mesh = pv.Sphere(radius=r, center=(cx, cy, cz))
-        elif shape == "Cuboid":
-            side = vol ** (1 / 3)
-            half = side / 2.0
-            mesh = pv.Box(bounds=(cx - half, cx + half, cy - half, cy + half, cz - half, cz + half))
-        else:
-            import math
-            r = 0.05
-            h = vol / (math.pi * r * r)
-            mesh = pv.Cylinder(center=(cx, cy, cz), radius=r, height=h, direction=(1, 0, 0))
+        mesh = charge_preview_mesh(charge_data)
         self._plotter.add_mesh(mesh, color="#e74c3c", opacity=0.8)
         
         # 3. Obstacles (respect Show Obstacles + Wireframe only in preview too)
@@ -371,7 +359,8 @@ class BlastViewerWidget(QWidget):
                         self._stl_cache[obs.path] = pv.read(obs.path)
                     except Exception: continue
                 m = self._stl_cache[obs.path].copy()
-                if abs(obs.scale - 1.0) > 1e-6: m.scale([obs.scale]*3, inplace=True)
+                scale = stl_scale_to_metres(obs.scale, obs.units)
+                m.scale([scale]*3, inplace=True)
                 if abs(obs.ox)+abs(obs.oy)+abs(obs.oz) > 1e-6: m.translate([obs.ox, obs.oy, obs.oz], inplace=True)
                 if self.show_obstacles_wireframe_only:
                     self._plotter.add_mesh(m, style='wireframe', color='black', line_width=1)
@@ -699,3 +688,26 @@ class BlastViewerWidget(QWidget):
 
         except Exception as exc:
             _LOG.warning("3D view update failed: %s", exc)
+
+def charge_preview_mesh(charge_data):
+    """Render authoritative geometry; legacy tuples have no cylinder contract."""
+    from physical_charge_geometry import physical_charge_geometry
+    from types import SimpleNamespace
+    if isinstance(charge_data, dict):
+        geom = charge_data["geometry"]
+        center = charge_data["center"]
+        axis = charge_data["axis"]
+    else:
+        cx, cy, cz, shape, mass, rho = charge_data
+        geom = physical_charge_geometry(SimpleNamespace(charge_shape=shape,mass_kg=mass,rho_charge=rho))
+        center = (cx,cy,cz)
+        axis = "Z"
+    if geom.shape == "Sphere":
+        return pv.Sphere(radius=geom.radius_m,center=center)
+    if geom.shape == "Cylinder":
+        directions={"X":(1,0,0),"Y":(0,1,0),"Z":(0,0,1)}
+        return pv.Cylinder(center=center,radius=geom.cylinder_radius_m,
+                           height=geom.length_m,direction=directions[axis],resolution=100)
+    lengths=(geom.length_box_m,geom.width_m,geom.height_m)
+    bounds=tuple(v for c,length in zip(center,lengths) for v in (c-length/2,c+length/2))
+    return pv.Box(bounds=bounds)

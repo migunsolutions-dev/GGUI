@@ -1,19 +1,31 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import unittest
 from dataclasses import replace
 
-from axisymmetric_2d import DYNAMIC_MESH, FIXED_MESH, REMAP_SOURCE
+from axisymmetric_2d import DYNAMIC_MESH, FIXED_MESH, REMAP_SOURCE, validate_case_inputs_2d
 from generator_2d import Generator2D
+from imported_case_mapping_2d import map_imported_case_to_gui
+from models import SOURCE_MODEL_IG
 from models_2d import CaseInputs2D, MappingSource2D, ProbePoint2D
+from physical_charge_geometry import physical_charge_geometry
 
 
 def _read(case, relative):
     with open(os.path.join(case, relative), encoding="utf-8") as stream:
         return stream.read()
+
+
+def _stub_1d_source(root, radius=0.5):
+    src = os.path.join(root, "src1d")
+    os.makedirs(src, exist_ok=True)
+    with open(os.path.join(src, "case_1d.json"), "w", encoding="utf-8") as handle:
+        json.dump({"radius": radius, "domain": {"radius_m": radius}}, handle)
+    return src
 
 
 class Generator2DTests(unittest.TestCase):
@@ -81,6 +93,7 @@ class Generator2DTests(unittest.TestCase):
             self.assertIn("unrefineInterval 3", dynamic)
             self.assertIn("refineInterval 3", dynamic)
             self.assertIn("errorEstimator densityGradient", dynamic)
+            self.assertIn("balance no;", dynamic)
             self.assertIn("setRefinedFields", command)
 
     def test_dynamic_auto_seed_level_zero_uses_setfields_not_setrefinedfields(self):
@@ -122,15 +135,15 @@ class Generator2DTests(unittest.TestCase):
             self.assertEqual(block.count("type wedge;"), 2)
 
     def test_mapping_fixed_and_dynamic_never_seed_direct_charge(self):
-        mapping = MappingSource2D(
-            case_path="/tmp/source",
-            time_mode="specific",
-            specific_time="0.1",
-            mapped_radius=0.5,
-            source_resolution=0.01,
-        )
         for mode, expects_refine in ((FIXED_MESH, False), (DYNAMIC_MESH, False)):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as td:
+                mapping = MappingSource2D(
+                    case_path=_stub_1d_source(td, 0.5),
+                    time_mode="specific",
+                    specific_time="0.1",
+                    mapped_radius=0.5,
+                    source_resolution=0.01,
+                )
                 inputs, case = self._generate(
                     td,
                     "mapped",
@@ -160,12 +173,12 @@ class Generator2DTests(unittest.TestCase):
         from validation.sampling_io import read_sampling_plan
         from validation.ufc_airblast import BURST_HEMISPHERICAL, BURST_SPHERICAL
 
-        mapping = MappingSource2D(
-            case_path="/tmp/source",
-            time_mode="latest",
-            mapped_radius=0.4,
-        )
         with tempfile.TemporaryDirectory() as td:
+            mapping = MappingSource2D(
+                case_path=_stub_1d_source(td, 0.4),
+                time_mode="latest",
+                mapped_radius=0.4,
+            )
             _, elevated = self._generate(
                 td,
                 "remap_elevated",
@@ -233,10 +246,13 @@ class Generator2DTests(unittest.TestCase):
             record = read_2d_wave_stop(case)
             self.assertIsNotNone(record)
             self.assertEqual(record.mode, "terminate")
-            probe_r = 1.5 - 0.025
+            from remap_handoff_1d import handoff_radius_m
+
+            probe_r = handoff_radius_m(1.5, 0.05, max_cfl=0.5)
             probe_z = 0.5
             self.assertIn(f"({probe_r:.12g} {probe_z:.12g} 0)", control)
-            self.assertAlmostEqual(record.requested_stop_radius_m, (probe_r**2 + probe_z**2) ** 0.5)
+            self.assertAlmostEqual(record.requested_stop_radius_m, 1.5)
+            self.assertAlmostEqual(record.handoff_radius_m, probe_r)
             self.assertFalse(os.path.isfile(os.path.join(case, "ggui_1d_run_completion.json")))
             self.assertGreater(inputs.radius, probe_r)
 
@@ -299,9 +315,32 @@ class Generator2DTests(unittest.TestCase):
             )
             control = _read(case, "system/controlDict")
             self.assertIn("remapDump", control)
-            self.assertIn("writeControl    onEnd;", control)
+            self.assertIn("writeControl    writeTime;", control)
+            self.assertNotIn("writeControl    onEnd;", control)
             self.assertIn("probes2d", control)
             self.assertIn("writeInterval 1;", control)
+            allrun = _read(case, "Allrun")
+            self.assertIn("if [ \"$solver_rc\" -eq 0 ]; then", allrun)
+            self.assertIn("remap2d.ggui", allrun)
+            exit_at = allrun.rfind('exit "$solver_rc"')
+            ggui_at = allrun.find("remap2d.ggui")
+            self.assertGreater(ggui_at, 0)
+            self.assertGreater(exit_at, ggui_at)
+            self.assertIn("postProcess -func writeCellCentres -time '0:'", allrun)
+            self.assertLess(allrun.find("writeCellCentres"), ggui_at)
+
+    def test_output_remap_data_off_omits_dump_and_ggui(self):
+        with tempfile.TemporaryDirectory() as td:
+            _, case = self._generate(
+                td,
+                "no_remap_dump",
+                keep_openfoam_time_folders=False,
+                output_remap_data=False,
+            )
+            control = _read(case, "system/controlDict")
+            allrun = _read(case, "Allrun")
+            self.assertNotIn("remapDump", control)
+            self.assertNotIn("remap2d.ggui", allrun)
 
     def test_mirroring_never_changes_mesh_or_cell_count(self):
         with tempfile.TemporaryDirectory() as td:
@@ -333,7 +372,15 @@ class Generator2DTests(unittest.TestCase):
                     "equationOfState { gamma 1.4; }\n"
                 )
             with open(os.path.join(source, "ggui_1d_run_completion.json"), "w", encoding="utf-8") as handle:
-                json.dump({"source_model": "IG_ISOTHERMAL_BURST"}, handle)
+                json.dump(
+                    {
+                        "source_model": "IG_ISOTHERMAL_BURST",
+                        "configured_domain_radius_m": 0.5,
+                    },
+                    handle,
+                )
+            with open(os.path.join(source, "case_1d.json"), "w", encoding="utf-8") as handle:
+                json.dump({"radius": 0.5}, handle)
             _, case = self._generate(
                 td,
                 "ig_remap",
@@ -360,13 +407,129 @@ class Generator2DTests(unittest.TestCase):
                 "jwl_remap",
                 initialization_source=REMAP_SOURCE,
                 mesh_mode=FIXED_MESH,
-                mapping=MappingSource2D(case_path="/tmp/not_a_case", mapped_radius=0.5),
+                mapping=MappingSource2D(case_path=_stub_1d_source(td, 0.5), mapped_radius=0.5),
             )
             jwl_phase = _read(jwl, "constant/phaseProperties")
             self.assertIn("phases (c4 air);", jwl_phase)
             self.assertIn("activationModel none", jwl_phase)
             self.assertTrue(os.path.isfile(os.path.join(jwl, "0.orig", "alpha.c4")))
             self.assertIn("reconstruct(alpha.c4)", _read(jwl, "system/fvSchemes"))
+
+    def test_hemisphere_uses_hemisphere_volume_and_does_not_change_sphere(self):
+        sphere = physical_charge_geometry(
+            replace(CaseInputs2D(), charge_shape="Sphere", mass_kg=1.0, rho_charge=1630.0)
+        )
+        hemi = physical_charge_geometry(
+            replace(CaseInputs2D(), charge_shape="Hemisphere", mass_kg=1.0, rho_charge=1630.0)
+        )
+        expected_sphere = (3.0 / (4.0 * math.pi * 1630.0)) ** (1.0 / 3.0)
+        expected_hemi = (3.0 / (2.0 * math.pi * 1630.0)) ** (1.0 / 3.0)
+        self.assertAlmostEqual(sphere.radius_m, expected_sphere, places=12)
+        self.assertAlmostEqual(hemi.radius_m, expected_hemi, places=12)
+        self.assertGreater(hemi.radius_m, sphere.radius_m)
+        self.assertEqual(hemi.authoritative, "mass_rho_hemisphere")
+        raised = validate_case_inputs_2d(
+            replace(CaseInputs2D(), charge_shape="Hemisphere", height_of_burst=0.2)
+        )
+        self.assertFalse(raised.valid)
+        self.assertTrue(any("charge-centre height" in error for error in raised.errors))
+
+    def test_hemisphere_dynamic_writes_hemispherical_mass_selector(self):
+        hemi = physical_charge_geometry(
+            replace(CaseInputs2D(), charge_shape="Hemisphere", mass_kg=1.0, rho_charge=1630.0)
+        )
+        diameter = 2.0 * hemi.radius_m
+        cell = diameter / 10.0
+        extent = 2.0 * diameter
+        with tempfile.TemporaryDirectory() as td:
+            _, case = self._generate(
+                td,
+                "hemi",
+                charge_shape="Hemisphere",
+                height_of_burst=0.0,
+                detonation_height=0.0,
+                radius=extent,
+                height=extent,
+                cell_size=cell,
+                mesh_mode=DYNAMIC_MESH,
+                charge_seed_mode="Manual",
+                charge_refinement_level=4,
+                dyn_refine_max=4,
+            )
+            fields = _read(case, "system/setFieldsDict")
+            dynamic = _read(case, "constant/dynamicMeshDict")
+            self.assertIn("regions (hemisphericalMassToCell", fields)
+            self.assertNotIn("regions (sphericalMassToCell", fields)
+            self.assertIn("level 4;", fields)
+            self.assertIn("maxRefinement 4;", dynamic)
+            self.assertIn("centre (0 0 0);", fields)
+            phase = _read(case, "constant/phaseProperties")
+            self.assertIn("points ((0 0 0));", phase)
+            self.assertIn("pressureBased", phase)
+            self.assertIn("equationOfState JWL", phase)
+            reopened = map_imported_case_to_gui(case)
+            self.assertEqual(reopened.gui_values["charge_shape"], "Hemisphere")
+            self.assertAlmostEqual(reopened.gui_values["mass_kg"], 1.0)
+            self.assertAlmostEqual(reopened.gui_values["rho_charge"], 1630.0)
+            self.assertAlmostEqual(reopened.gui_values["detonation_height"], 0.0)
+            self.assertEqual(reopened.gui_values["charge_seed_mode"], "Manual")
+            self.assertEqual(reopened.gui_values["charge_refinement_level"], 4)
+            self.assertEqual(reopened.fields["radial_cells"].displayed_value, 20)
+            self.assertEqual(reopened.fields["vertical_cells"].displayed_value, 20)
+            self.assertAlmostEqual(reopened.gui_values["radius"], extent, delta=1e-9)
+            self.assertAlmostEqual(reopened.gui_values["cell_size"], cell, delta=1e-12)
+
+    def test_ideal_gas_follows_the_charge_shape(self):
+        hemi = physical_charge_geometry(
+            replace(
+                CaseInputs2D(),
+                charge_shape="Hemisphere",
+                mass_kg=1.0,
+                rho_charge=1630.0,
+                source_model=SOURCE_MODEL_IG,
+            )
+        )
+        sphere = physical_charge_geometry(
+            replace(CaseInputs2D(), charge_shape="Sphere", mass_kg=1.0, rho_charge=1630.0)
+        )
+        cell = (2.0 * hemi.radius_m) / 10.0
+        extent = 4.0 * hemi.radius_m
+        with tempfile.TemporaryDirectory() as td:
+            _, case = self._generate(
+                td,
+                "ig_hemi",
+                source_model=SOURCE_MODEL_IG,
+                charge_shape="Hemisphere",
+                height_of_burst=0.0,
+                radius=extent,
+                height=extent,
+                cell_size=cell,
+                mesh_mode=FIXED_MESH,
+            )
+            fields = _read(case, "system/setFieldsDict")
+            phase = _read(case, "constant/phaseProperties")
+            self.assertIn("equationOfState idealGas", phase)
+            self.assertNotIn("JWL", phase)
+            self.assertIn("sphereToCell", fields)
+            self.assertIn(f"radius {hemi.radius_m:.12g};", fields)
+            self.assertNotIn(f"radius {sphere.radius_m:.12g};", fields)
+            self.assertIn("volScalarFieldValue rho 1630", fields)
+            _, cyl = self._generate(
+                td,
+                "ig_cyl",
+                source_model=SOURCE_MODEL_IG,
+                charge_shape="Cylinder",
+                charge_aspect=1.0,
+                height_of_burst=0.2,
+                radius=0.4,
+                height=0.5,
+                cell_size=0.01,
+                mesh_mode=FIXED_MESH,
+            )
+            cyl_fields = _read(cyl, "system/setFieldsDict")
+            self.assertIn("cylinderToCell", cyl_fields)
+            self.assertIn("volScalarFieldValue rho 1630", cyl_fields)
+            self.assertIn("equationOfState idealGas", _read(cyl, "constant/phaseProperties"))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,105 @@
+{
+  "IG": {
+    "snapshot": "Remap snapshot written from last solver state (t=0.000531085 s).",
+    "resolved": true,
+    "fields": [
+      "r",
+      "p",
+      "T",
+      "U_mag",
+      "rho"
+    ],
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\IgRemap_IG_20261003_164208",
+    "returncode": 0,
+    "wall_s": 12.361024199984968,
+    "fatal": false,
+    "has_phases": false,
+    "has_activation": false,
+    "has_E0": false,
+    "has_alpha_file": false,
+    "transfer": {
+      "density_field": "rho",
+      "n_inside": 444,
+      "n_outside": 116,
+      "p": {
+        "rms": 1.9604987558721157e-06,
+        "max_abs": 4.991074092686176e-06
+      },
+      "T": {
+        "rms": 0.09934272162680335,
+        "max_abs": 1.2391565609359532
+      },
+      "U_mag": {
+        "rms": 5.0184987966050705e-09,
+        "max_abs": 3.892591848853044e-08
+      },
+      "rho": {
+        "rms": 1.506852771144484e-11,
+        "max_abs": 4.94717600219019e-11
+      },
+      "thermo_T_minus_p_over_rhoR": {
+        "max_abs": 1.0028043107013218e-07,
+        "rms": 1.476962677712077e-08
+      },
+      "outside_p_max": 101325.0,
+      "outside_p_min": 101325.0,
+      "outside_u_max": 0.0,
+      "outside_rho_max": 1.2243724615,
+      "outside_rho_min": 1.2243724615,
+      "min_rho": 0.035883484062,
+      "finite": true
+    }
+  },
+  "JWL": {
+    "snapshot": "Remap snapshot written from last solver state (t=0.000365843 s).",
+    "resolved": true,
+    "fields": [
+      "r",
+      "p",
+      "T",
+      "U_mag",
+      "rho.air",
+      "rho.c4",
+      "alpha.c4"
+    ],
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\IgRemap_JWL_20261003_164221",
+    "returncode": 0,
+    "wall_s": 1.6112802000716329,
+    "fatal": false,
+    "has_phases": true,
+    "has_activation": true,
+    "has_E0": true,
+    "has_alpha_file": true,
+    "transfer": {
+      "density_field": "rho.air",
+      "n_inside": 444,
+      "n_outside": 116,
+      "p": {
+        "rms": 1.0418013070670883e-05,
+        "max_abs": 4.784995689988136e-05
+      },
+      "T": {
+        "rms": 2.0087508717056863e-08,
+        "max_abs": 4.990965862816665e-08
+      },
+      "U_mag": {
+        "rms": 1.6107685882289526e-08,
+        "max_abs": 5.5389364206348546e-08
+      },
+      "thermo_T_minus_p_over_rhoR": {
+        "max_abs": 1596.2747913319668,
+        "rms": 343.1887315082968
+      },
+      "outside_p_max": 101325.0,
+      "outside_p_min": 101325.0,
+      "outside_u_max": 0.0,
+      "outside_rho_max": 1.2243724615,
+      "outside_rho_min": 1.2243724615,
+      "min_rho": 0.050439703828,
+      "finite": true
+    },
+    "alpha_max": 0.0,
+    "rho_air_max": 5.2409601996,
+    "rho_air_min": 0.050439703828
+  }
+}

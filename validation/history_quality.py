@@ -198,7 +198,7 @@ def assess_history(
         comparable=comparable,
         reason=reason,
         peak_overpressure_pa=float(peak_over) if started else None,
-        impulse_pa_s=impulse_val if comparable else None,
+        impulse_pa_s=impulse_val if completed else None,
         arrival_time_s=t_s[arrival_i],
         peak_time_s=t_s[peak_i],
         positive_phase_end_time_s=None if complete_i is None else t_s[complete_i],
@@ -210,3 +210,43 @@ def comparable_peak_impulse(validity: HistoryValidity) -> Tuple[Optional[float],
     if not validity.comparable:
         return None, None, validity.reason or "N/A"
     return validity.peak_overpressure_pa, validity.impulse_pa_s, ""
+
+
+@dataclass(frozen=True)
+class DisplayedHistory:
+    """What the Validation table may show, with qualifications.
+
+    comparable: both captured peak and complete impulse, and the run reached
+    its completion rule — only then is an error % vs KB/CONWEP valid.
+    """
+
+    observed_max_pa: Optional[float]
+    captured_peak_pa: Optional[float]
+    impulse_pa_s: Optional[float]
+    comparable: bool
+    impulse_truncated: bool
+    reason: str
+
+
+def displayed_history(validity: HistoryValidity) -> DisplayedHistory:
+    observed = validity.peak_overpressure_pa
+    captured = (
+        observed
+        if (
+            validity.arrival_detected
+            and validity.positive_phase_started
+            and not validity.truncated
+        )
+        else None
+    )
+    impulse = validity.impulse_pa_s if validity.positive_phase_completed else None
+    return DisplayedHistory(
+        observed_max_pa=observed,
+        captured_peak_pa=captured,
+        impulse_pa_s=impulse,
+        comparable=bool(validity.comparable),
+        impulse_truncated=bool(
+            validity.arrival_detected and not validity.positive_phase_completed
+        ),
+        reason=validity.reason or "",
+    )

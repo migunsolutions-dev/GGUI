@@ -1,0 +1,96 @@
+{
+  "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_1D_viperMatch_20260904_210736",
+  "gauges": [
+    {
+      "r": 0.5,
+      "loc": "0.494027 0.0770516 0",
+      "t_peak": 7.8629e-05,
+      "ggui_over_pa": 20017075.0,
+      "kb_over_pa": null,
+      "ratio": null,
+      "kb_err": "Z=0.171 m/kg**(1/3) is outside the published Swisdak 1994 interval [0.2, 198.5] for peak_incident_overpressure."
+    },
+    {
+      "r": 0.8,
+      "loc": "0.790444 0.123283 0",
+      "t_peak": 0.000154857,
+      "ggui_over_pa": 10618175.0,
+      "kb_over_pa": 11487640.577146666,
+      "ratio": 0.9243129543174977,
+      "kb_err": ""
+    },
+    {
+      "r": 1.0,
+      "loc": "0.988055 0.154103 0",
+      "t_peak": 0.000220634,
+      "ggui_over_pa": 7860895.0,
+      "kb_over_pa": 8538086.955913458,
+      "ratio": 0.9206857508701716,
+      "kb_err": ""
+    },
+    {
+      "r": 1.2,
+      "loc": "1.18567 0.184924 0",
+      "t_peak": 0.000296246,
+      "ggui_over_pa": 5523465.0,
+      "kb_over_pa": 6602048.100845918,
+      "ratio": 0.8366290150615959,
+      "kb_err": ""
+    },
+    {
+      "r": 1.4,
+      "loc": "1.38328 0.215744 0",
+      "t_peak": 0.000385663,
+      "ggui_over_pa": 4172725.0,
+      "kb_over_pa": 5232737.655543421,
+      "ratio": 0.797426753389696,
+      "kb_err": ""
+    }
+  ],
+  "n_probes1d_rows": 116,
+  "viper_1d_stop_t": 0.000471094,
+  "ggui_near_viper_t": [
+    {
+      "t": 0.000401416,
+      "p_line": "max(p): 4.18038e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45188e-06"
+    },
+    {
+      "t": 0.000402871,
+      "p_line": "max(p): 4.15107e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45487e-06"
+    },
+    {
+      "t": 0.000404327,
+      "p_line": "max(p): 4.13245e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45617e-06"
+    },
+    {
+      "t": 0.000405784,
+      "p_line": "max(p): 4.14319e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.4568e-06"
+    },
+    {
+      "t": 0.000407241,
+      "p_line": "max(p): 4.12401e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45729e-06"
+    },
+    {
+      "t": 0.000408699,
+      "p_line": "max(p): 4.10715e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45833e-06"
+    },
+    {
+      "t": 0.000410158,
+      "p_line": "max(p): 4.12993e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45845e-06"
+    },
+    {
+      "t": 0.000411616,
+      "p_line": "max(p): 4.11948e+06, min(p): 101325",
+      "dt_line": "deltaT = 1.45801e-06"
+    }
+  ],
+  "ggui_end_p_line": "max(p): 769.345, min(p): 664.489",
+  "ggui_end_t": 0.00200026
+}

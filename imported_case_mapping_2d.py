@@ -344,6 +344,14 @@ def _parse_setfields(case_dir: str) -> Dict[str, Any]:
             out["phase_field"] = fv.group(1)
 
     # Exact mass-based region names emitted by the installed Generator2D.
+    # The hemisphere name contains the sphere name, so it has to be matched first.
+    body = _extract_brace_block(text, "hemisphericalMassToCell")
+    if body is not None:
+        out["shape"] = "Hemisphere"
+        out["mass_based"] = True
+        _common(body)
+        return out
+
     body = _extract_brace_block(text, "sphericalMassToCell")
     if body is not None:
         out["shape"] = "Sphere"
@@ -450,6 +458,9 @@ def _parse_dynamic_mesh(case_dir: str) -> Dict[str, Any]:
         m = re.search(rf"\b{key}\s+([^;]+);", text)
         if m:
             out[key] = m.group(1).strip()
+    balance = re.search(r"\bbalance\s+(yes|no|true|false|on|off)\s*;", text, re.I)
+    if balance:
+        out["balance"] = balance.group(1)
     return out
 
 
@@ -777,7 +788,30 @@ def map_charge(
     charge_r = setfields.get("radius")
     setfields_mass = setfields.get("mass")
     charge_rho = setfields.get("rho", phases.get("rho0"))
-    if setfields_mass is not None and charge_rho and shape == "Sphere":
+    if setfields_mass is not None and charge_rho and shape == "Hemisphere":
+        # The entered mass is the full hemisphere, not a sphere of the same radius.
+        charge_r = (
+            3.0 * float(setfields_mass) / (2.0 * math.pi * float(charge_rho))
+        ) ** (1.0 / 3.0)
+        _add(
+            result,
+            "charge_radius",
+            charge_r,
+            FieldProvenance.DERIVED,
+            source_file=setfields.get("path", ""),
+            apply_gui=False,
+            reason="derived from hemisphericalMassToCell mass and rho",
+        )
+        _add(
+            result,
+            "mass_kg",
+            float(setfields_mass),
+            FieldProvenance.DIRECT,
+            source_file=setfields.get("path", ""),
+            reason="hemisphericalMassToCell nominal full-hemisphere mass",
+            editable=True,
+        )
+    elif setfields_mass is not None and charge_rho and shape == "Sphere":
         # Generator2D sphericalMassToCell: mass/rho/centre are authoritative.
         charge_r = (
             3.0 * float(setfields_mass) / (4.0 * math.pi * float(charge_rho))

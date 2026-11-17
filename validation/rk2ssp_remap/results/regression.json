@@ -1,0 +1,226 @@
+{
+  "expected_handoff_m": 0.99,
+  "expected_remap_m": 1.0,
+  "IG": {
+    "Euler": {
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg_IG_Euler_20261003_154850",
+      "wall_s": 18.714750999817625,
+      "solver_s": 6.57,
+      "returncode": 0,
+      "triggered": true,
+      "fatal": false,
+      "snapshot": "Remap snapshot unavailable: the final 1D field dump is incomplete.",
+      "stop_reason": "wave_radius_reached",
+      "watchdog_write_requested": true,
+      "time_s": 0.000530937,
+      "front_r_m": 0.7181779073311312,
+      "peak_pa": 1115820.0,
+      "rise_m": 0.0019966024547831696,
+      "residual_rms_over_p": 0.09925526743379147,
+      "rho_max": 4.77676,
+      "ur_max": 1309.191,
+      "alpha_max": null,
+      "lambda_max": null,
+      "finite": true,
+      "remap_radius_m": 1.0,
+      "handoff_radius_m": 0.99,
+      "handoff_rule": "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D",
+      "declared_remap_m": 1.0,
+      "resolved_ok": false,
+      "resolved_blocked": false,
+      "resolved_message": "Remap is unavailable: no valid 1D remap snapshot and no complete OpenFOAM time directory with p, T, U, rho.air, rho.c4, alpha.c4 and valid physical cell coordinates. The last solver state was not captured. This is independent of writeInterval.",
+      "field_names": []
+    },
+    "RK2SSP": {
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg_IG_RK2SSP_20261003_154911",
+      "wall_s": 14.798660499975085,
+      "solver_s": 13.58,
+      "returncode": 0,
+      "triggered": true,
+      "fatal": false,
+      "snapshot": "Remap snapshot unavailable: the final 1D field dump is incomplete.",
+      "stop_reason": "wave_radius_reached",
+      "watchdog_write_requested": true,
+      "time_s": 0.000531085,
+      "front_r_m": 0.010382332828369662,
+      "peak_pa": 981282.0,
+      "rise_m": 0.0009983012334195043,
+      "residual_rms_over_p": 0.0,
+      "rho_max": 4.50537,
+      "ur_max": 1244.525,
+      "alpha_max": null,
+      "lambda_max": null,
+      "finite": true,
+      "remap_radius_m": 1.0,
+      "handoff_radius_m": 0.99,
+      "handoff_rule": "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D",
+      "declared_remap_m": 1.0,
+      "resolved_ok": false,
+      "resolved_blocked": false,
+      "resolved_message": "Remap is unavailable: no valid 1D remap snapshot and no complete OpenFOAM time directory with p, T, U, rho.air, rho.c4, alpha.c4 and valid physical cell coordinates. The last solver state was not captured. This is independent of writeInterval.",
+      "field_names": []
+    }
+  },
+  "JWL": {
+    "Euler": {
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg_JWL_Euler_20261003_154926",
+      "wall_s": 18.567522899946198,
+      "solver_s": 17.22,
+      "returncode": 0,
+      "triggered": true,
+      "fatal": false,
+      "snapshot": "Remap snapshot written from last solver state (t=0.000368388 s).",
+      "stop_reason": "wave_radius_reached",
+      "watchdog_write_requested": true,
+      "time_s": 0.000368388,
+      "front_r_m": 0.6233392901137093,
+      "peak_pa": 2780020.0,
+      "rise_m": 0.0019966024666017157,
+      "residual_rms_over_p": 5.464607412293505,
+      "rho_max": 7.26868,
+      "ur_max": 1987.925,
+      "alpha_max": 1.0,
+      "lambda_max": 1.0,
+      "finite": true,
+      "remap_radius_m": 1.0,
+      "handoff_radius_m": 0.99,
+      "handoff_rule": "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D",
+      "declared_remap_m": 1.0,
+      "resolved_ok": true,
+      "resolved_blocked": false,
+      "resolved_message": "Remap is available from the last 1D solver state snapshot (t=0.000368388 s).",
+      "field_names": [
+        "r",
+        "p",
+        "T",
+        "U_mag",
+        "rho.air",
+        "rho.c4",
+        "alpha.c4"
+      ]
+    },
+    "RK2SSP": {
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg_JWL_RK2SSP_20261003_154945",
+      "wall_s": 30.261420499999076,
+      "solver_s": 28.97,
+      "returncode": 0,
+      "triggered": true,
+      "fatal": false,
+      "snapshot": "Remap snapshot written from last solver state (t=0.000365843 s).",
+      "stop_reason": "wave_radius_reached",
+      "watchdog_write_requested": true,
+      "time_s": 0.000365843,
+      "front_r_m": 0.994707348970535,
+      "peak_pa": 1904780.0,
+      "rise_m": 0.0019966024711862707,
+      "residual_rms_over_p": 0.0007342497864210805,
+      "rho_max": 5.3932,
+      "ur_max": 1937.183,
+      "alpha_max": 1.0,
+      "lambda_max": 1.0,
+      "finite": true,
+      "remap_radius_m": 1.0,
+      "handoff_radius_m": 0.99,
+      "handoff_rule": "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D",
+      "declared_remap_m": 1.0,
+      "resolved_ok": true,
+      "resolved_blocked": false,
+      "resolved_message": "Remap is available from the last 1D solver state snapshot (t=0.000365843 s).",
+      "field_names": [
+        "r",
+        "p",
+        "T",
+        "U_mag",
+        "rho.air",
+        "rho.c4",
+        "alpha.c4"
+      ]
+    }
+  },
+  "downstream": {
+    "IG": {
+      "Euler": {
+        "ok": false,
+        "skipped": "1D remap unresolved"
+      },
+      "RK2SSP": {
+        "ok": false,
+        "skipped": "1D remap unresolved"
+      }
+    },
+    "JWL": {
+      "Euler": {
+        "ok": true,
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg2D_20261003_155016",
+        "mapped_radius": 1.0,
+        "status": "Solver completed. Remap snapshot available from the last solver state. Remap is available from the last 1D solver state snapshot (t=0.000368388 s). Source: RkReg_JWL_Euler_20261003_154926. Source physical time: 0.000368388 s. 1D R_remap = 1 m. 2D will transfer source state only within mapped radius 1 m.",
+        "driver_has_remap_1": true,
+        "driver_has_handoff": false,
+        "returncode": 0,
+        "wall_s": 1.4074321000371128,
+        "nonuniform_p": true,
+        "fatal": false
+      },
+      "RK2SSP": {
+        "ok": true,
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg2D_20261003_155018",
+        "mapped_radius": 1.0,
+        "status": "Solver completed. Remap snapshot available from the last solver state. Remap is available from the last 1D solver state snapshot (t=0.000365843 s). Source: RkReg_JWL_RK2SSP_20261003_154945. Source physical time: 0.000365843 s. 1D R_remap = 1 m. 2D will transfer source state only within mapped radius 1 m.",
+        "driver_has_remap_1": true,
+        "driver_has_handoff": false,
+        "returncode": 0,
+        "wall_s": 1.3062731998506933,
+        "nonuniform_p": true,
+        "fatal": false
+      }
+    }
+  },
+  "ig_3d": {
+    "ok": true,
+    "rejected_as_designed": "IG -> 3D remap is not supported or validated."
+  },
+  "jwl_3d": {
+    "Euler": {
+      "ok": false,
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg3D_20261003_155020",
+      "returncode": 1,
+      "wall_s": 1.6081896999385208,
+      "fatal": true,
+      "state": {
+        "time": "0",
+        "max_p_pa": 2637084.3033,
+        "min_p_pa": 4697.9814272,
+        "finite_p": true,
+        "n_cells": 1728,
+        "n_points": 2197,
+        "origin": [
+          1.2,
+          1.2,
+          1.2
+        ],
+        "radius_helper_max": 4.041451884327381
+      }
+    },
+    "RK2SSP": {
+      "ok": false,
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\RkReg3D_20261003_155022",
+      "returncode": 1,
+      "wall_s": 1.5079410001635551,
+      "fatal": true,
+      "state": {
+        "time": "0",
+        "max_p_pa": 1444389.1535,
+        "min_p_pa": 5485.8010506,
+        "finite_p": true,
+        "n_cells": 1728,
+        "n_points": 2197,
+        "origin": [
+          1.2,
+          1.2,
+          1.2
+        ],
+        "radius_helper_max": 4.041451884327381
+      }
+    }
+  }
+}

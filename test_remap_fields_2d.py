@@ -208,6 +208,10 @@ class RemapFields2DTests(unittest.TestCase):
                 handle.write(
                     "internalField nonuniform List<scalar>\n2\n(\n 2.0e6\n 1.0e5\n);\n"
                 )
+            # Explicit synthetic phase/temperature/velocity values; no reader defaults.
+            for name,value in [('T','300'),('rho.air','1.225'),('rho.c4','1600'),('alpha.c4','0'),('U','(0 0 0)')]:
+                with open(os.path.join(td, "0.001", name), "w", encoding="utf-8") as handle:
+                    handle.write("internalField uniform %s;\n" % value)
             data = _read_1d_data(td, "0.001")
             self.assertIsNotNone(data)
             self.assertGreater(float(data["r"][0]), 1.49)
@@ -238,14 +242,14 @@ class RemapFields2DTests(unittest.TestCase):
         self.assertAlmostEqual(float(carried[0]), 2.5)
         self.assertAlmostEqual(float(carried[1]), float(wiped[1]))
 
-    def test_mapped_radius_clips_source_padding(self):
+    def test_mapped_radius_is_source_domain_not_field_extent(self):
         r_1d = np.array([0.0, 0.8, 1.6])
         self.assertAlmostEqual(effective_mapped_radius(r_1d, mapped_radius=0.5), 0.5)
         self.assertAlmostEqual(effective_mapped_radius(r_1d, mapped_radius=0.0), 1.6)
-        self.assertAlmostEqual(effective_mapped_radius(r_1d, mapped_radius=2.0), 1.6)
+        self.assertAlmostEqual(effective_mapped_radius(r_1d, mapped_radius=2.0), 2.0)
 
-    def test_radius_policy_is_user_mapped_not_source_padding(self):
-        self.assertEqual(RADIUS_POLICY, "user_mapped_radius")
+    def test_radius_policy_is_source_configured_domain(self):
+        self.assertEqual(RADIUS_POLICY, "source_configured_domain")
 
     def test_same_physical_r_is_spherically_symmetric(self):
         r_1d = np.linspace(0.0, 0.8, 17)

@@ -193,6 +193,7 @@ def _completion_info(case_dir: str) -> Dict[str, Any]:
             "end_time_s": None,
             "remap_for_2d": False,
             "remap_radius_m": None,
+            "configured_domain_radius_m": None,
             "dr_1d_m": None,
             "remap_front_buffer_cells": None,
             "handoff_radius_m": None,
@@ -217,6 +218,9 @@ def _completion_info(case_dir: str) -> Dict[str, Any]:
             "end_time_s": record.end_time_s,
             "remap_for_2d": bool(record.remap_for_2d),
             "remap_radius_m": record.remap_radius_m,
+            "configured_domain_radius_m": getattr(
+                record, "configured_domain_radius_m", None
+            ),
             "dr_1d_m": record.dr_1d_m,
             "remap_front_buffer_cells": record.remap_front_buffer_cells,
             "handoff_radius_m": record.handoff_radius_m,
@@ -325,7 +329,10 @@ def write_snapshot(
         ),
         "created_utc": _utcnow(),
         "remap_source_type": SOURCE_SNAPSHOT,
-        "remap_radius_m": completion.get("remap_radius_m"),
+        "remap_radius_m": completion.get("configured_domain_radius_m")
+        or completion.get("remap_radius_m"),
+        "configured_domain_radius_m": completion.get("configured_domain_radius_m")
+        or completion.get("remap_radius_m"),
         "dr_1d_m": completion.get("dr_1d_m"),
         "remap_front_buffer_cells": completion.get("remap_front_buffer_cells"),
         "handoff_radius_m": completion.get("handoff_radius_m"),
@@ -345,6 +352,44 @@ def write_snapshot(
             metadata["field_r_min_m"] = float(np.min(r_arr))
     except (TypeError, ValueError):
         pass
+    try:
+        from remap_handoff_1d import leading_primary_front_radius_m
+
+        p_atm = 101325.0
+        try:
+            from completion_1d import read_completion_record
+
+            rec = read_completion_record(case_dir)
+            if rec is not None and rec.p_atm:
+                p_atm = float(rec.p_atm)
+        except Exception:
+            rec = None
+        r_vals = packed.get("r")
+        p_vals = packed.get("p")
+        if r_vals is None or p_vals is None:
+            front = None
+        else:
+            front = leading_primary_front_radius_m(r_vals, p_vals, p_atm)
+        metadata["leading_front_radius_m"] = front
+        stop_r = completion.get("requested_stop_radius_m")
+        detect_r = completion.get("handoff_radius_m")
+        if front is not None and stop_r is not None:
+            inside = float(front) < float(stop_r) - 1e-12
+            metadata["front_inside_stop_radius"] = inside
+            if inside:
+                metadata["pre_arrival_ok"] = True
+            else:
+                metadata["pre_arrival_ok"] = False
+                metadata["pre_arrival_message"] = (
+                    f"Leading front at {float(front):g} m is at or past the stop "
+                    f"radius {float(stop_r):g} m. A safe pre-arrival stop cannot "
+                    "be guaranteed. Transfer still uses the source domain; it "
+                    "does not clip the front."
+                )
+        if front is not None and detect_r is not None:
+            metadata["front_past_detection_radius"] = float(front) + 1e-12 >= float(detect_r)
+    except Exception:
+        pass
     os.makedirs(case_dir, exist_ok=True)
     np.savez_compressed(snapshot_npz_path(case_dir), **packed)
     with open(snapshot_json_path(case_dir), "w", encoding="utf-8", newline="\n") as handle:
@@ -357,7 +402,14 @@ def write_snapshot(
             existing = read_handoff_metadata(case_dir) or {}
             existing.update(
                 {
-                    "remap_radius_m": metadata.get("remap_radius_m"),
+                    "remap_radius_m": metadata.get("configured_domain_radius_m")
+                    or metadata.get("remap_radius_m"),
+                    "configured_domain_radius_m": metadata.get(
+                        "configured_domain_radius_m"
+                    )
+                    or metadata.get("remap_radius_m"),
+                    "source_domain_radius_m": metadata.get("configured_domain_radius_m")
+                    or metadata.get("remap_radius_m"),
                     "dr_1d_m": metadata.get("dr_1d_m"),
                     "remap_front_buffer_cells": metadata.get("remap_front_buffer_cells"),
                     "handoff_radius_m": metadata.get("handoff_radius_m"),
@@ -1030,24 +1082,11 @@ def _positive_radius_m(raw: Any) -> Optional[float]:
 
 
 def declared_remap_radius_m(case_dir: str) -> Optional[float]:
-    """Return explicit 1D R_remap only.
+    """Source configured domain radius used as the transfer extent."""
+    from remap_extent import configured_domain_radius_1d
 
-    Domain Radius, requested stop radius, and numerical field extent are
-    not substitutes. Remap = No sources return None.
-    """
-    if not case_dir:
-        return None
-    try:
-        from remap_handoff_1d import read_handoff_metadata
-
-        handoff = read_handoff_metadata(case_dir) or {}
-    except Exception:
-        handoff = {}
-    found = _positive_radius_m(handoff.get("remap_radius_m"))
-    if found is not None:
-        return found
-    snap = read_snapshot_metadata(case_dir) or {}
-    return _positive_radius_m(snap.get("remap_radius_m"))
+    extent = configured_domain_radius_1d(case_dir)
+    return extent.radius_m if extent.ok else None
 
 
 def source_field_r_max_m(case_dir: str) -> Optional[float]:
@@ -1066,47 +1105,11 @@ def source_field_r_max_m(case_dir: str) -> Optional[float]:
     return _positive_radius_m(handoff.get("field_r_max_m"))
 
 
-def transfer_limit_notes(case_dir: str, mapped_radius: float) -> List[str]:
-    """GUI / preflight notes that keep Domain Radius distinct from R_remap."""
-    notes: List[str] = []
-    if not case_dir:
-        return notes
-    try:
-        mapped = float(mapped_radius)
-    except (TypeError, ValueError):
-        mapped = 0.0
-    if not math.isfinite(mapped) or mapped < 0.0:
-        mapped = 0.0
-    completion = _completion_info(case_dir)
-    has_completion = False
-    try:
-        from completion_1d import read_completion_record
+def transfer_limit_notes(case_dir: str, mapped_radius: float = 0.0) -> List[str]:
+    """GUI / preflight notes. Transfer extent is the source domain."""
+    from remap_extent import transfer_limit_notes as _extent_notes
 
-        has_completion = read_completion_record(case_dir) is not None
-    except Exception:
-        has_completion = False
-    declared = declared_remap_radius_m(case_dir)
-    field_max = source_field_r_max_m(case_dir)
-    if has_completion and not bool(completion.get("remap_for_2d")):
-        notes.append(
-            "This 1D run used Remap = No. Domain Radius is the computational "
-            "domain, not a physical R_remap."
-        )
-        stop_r = _positive_radius_m(completion.get("requested_stop_radius_m"))
-        if stop_r is not None:
-            notes.append(f"1D Domain / stop radius was {stop_r:g} m.")
-    elif declared is not None:
-        notes.append(f"1D R_remap = {declared:g} m.")
-    if mapped > 0.0:
-        notes.append(
-            f"2D will transfer source state only within mapped radius {mapped:g} m."
-        )
-    if field_max is not None and mapped > 0.0 and mapped + 1e-9 < field_max:
-        notes.append(
-            f"Source field extends to {field_max:.6g} m; state beyond "
-            f"{mapped:g} m stays ambient."
-        )
-    return notes
+    return _extent_notes(case_dir, mapped_radius)
 
 
 def display_text(avail: RemapAvailability) -> str:

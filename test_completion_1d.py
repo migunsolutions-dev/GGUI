@@ -17,12 +17,15 @@ from completion_1d import (
     STOP_REASON_END_TIME_REACHED,
     STOP_REASON_END_TIME_WITHOUT_ARRIVAL,
     STOP_REASON_NO_ARRIVAL,
+    STOP_REASON_SOLVER_ERROR,
     STOP_REASON_USER_STOPPED,
     STOP_REASON_WAVE_RADIUS_REACHED,
     arrival_time_from_history,
     detect_arrival_in_case,
+    CompletionRecord,
     finalize_completion_record,
     initial_completion_record,
+    missed_radius_stop_status,
     normalize_run_mode,
     overpressure_arrived,
     read_completion_record,
@@ -335,6 +338,29 @@ class SolverSuccessModeTests(unittest.TestCase):
                 reached_end_time=False,
             )
             self.assertFalse(solver_run_succeeded(case, 0))
+
+    def test_end_time_before_wave_keeps_a_specific_status(self) -> None:
+        clean = CompletionRecord(
+            mode=RUN_MODE_TERMINATE,
+            stop_reason=STOP_REASON_END_TIME_WITHOUT_ARRIVAL,
+            return_code=0,
+            wave_radius_reached=False,
+        )
+        text = missed_radius_stop_status(clean)
+        self.assertIn("End Time reached", text)
+        self.assertIn("radius stop was not met", text)
+        crashed = CompletionRecord(
+            mode=RUN_MODE_TERMINATE,
+            stop_reason=STOP_REASON_END_TIME_WITHOUT_ARRIVAL,
+            return_code=1,
+        )
+        self.assertEqual(missed_radius_stop_status(crashed), "")
+        self.assertEqual(
+            missed_radius_stop_status(
+                CompletionRecord(stop_reason=STOP_REASON_SOLVER_ERROR, return_code=0)
+            ),
+            "",
+        )
 
     def test_reflect_with_verified_arrival_is_not_done(self) -> None:
         with tempfile.TemporaryDirectory() as case:

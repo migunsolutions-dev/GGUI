@@ -1,0 +1,195 @@
+{
+  "generated_dictionaries": {
+    "1D": {
+      "dimension": "1D",
+      "case_dir": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui_jwl_e0_54gluuw0\\1d\\jwl_1d",
+      "written_E0": 4290000.0,
+      "gui_energy_j_per_kg": 4290000.0,
+      "material_name": "TNT",
+      "rho_charge": 1630.0,
+      "has_phases_c4_air": true,
+      "initiation_excerpt": "initiation\n    {\n        E0 4290000.0; \n        I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;\n        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;\n        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.0",
+      "blastfoam_e0_J_kg": 2631.9018404907974,
+      "chemical_added_over_W_E_charge": 0.0006134969325153374,
+      "E0_if_gui_energy_were_specific_Pa": 6992700000.0
+    },
+    "2D": {
+      "dimension": "2D",
+      "case_dir": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui_jwl_e0_54gluuw0\\2d\\jwl_2d",
+      "written_E0": 4290000000.0,
+      "gui_energy_j_per_kg": 4290000.0,
+      "material_name": "TNT",
+      "rho_charge": 1630.0,
+      "has_phases_c4_air": true,
+      "initiation_excerpt": "initiation\n    {\n        E0 4290000000;\n        I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;\n        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;\n        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.0",
+      "blastfoam_e0_J_kg": 2631901.8404907975,
+      "chemical_added_over_W_E_charge": 0.6134969325153374,
+      "E0_if_gui_energy_were_specific_Pa": 6992700000.0
+    },
+    "3D": {
+      "dimension": "3D",
+      "case_dir": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui_jwl_e0_54gluuw0\\3d\\jwl_3d",
+      "written_E0": 4290000000.0,
+      "gui_energy_j_per_kg": 4290000.0,
+      "material_name": "TNT",
+      "rho_charge": 1630.0,
+      "has_phases_c4_air": true,
+      "initiation_excerpt": "initiation\n    {\n        E0 4290000000.0; I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;\n        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;\n        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.022;\n  ",
+      "blastfoam_e0_J_kg": 2631901.8404907975,
+      "chemical_added_over_W_E_charge": 0.6134969325153374,
+      "E0_if_gui_energy_were_specific_Pa": 6992700000.0
+    }
+  },
+  "budgets": {
+    "1D": {
+      "source_model": "JWL_DETONATION",
+      "dimension": "1D",
+      "material_name": "TNT",
+      "user_inputs": {
+        "W_kg": 1.0,
+        "rho_charge_kg_m3": 1630.0,
+        "E_charge_J_kg_gui": 4290000.0,
+        "p_atm_Pa": 101325.0,
+        "T_atm_K": 288.0
+      },
+      "what_blastfoam_reads": {
+        "initiation_key": "E0",
+        "initiation_value_as_written": 4290000.0,
+        "blastfoam_dimension": "Pa (J/m^3)",
+        "rho0_used_for_conversion": 1630.0,
+        "e0_J_kg": 2631.9018404907974,
+        "meaning": "Caller-supplied initiation E0, interpreted as blastFoam Pa"
+      },
+      "catalog": {
+        "JWL_E0": 4290000000.0,
+        "MATERIALS_energy_J_kg": 4290000.0
+      },
+      "reactant_initial_state": {
+        "eos": "BirchMurnaghan3 + eConst Cv=1400",
+        "e_init_J_kg": 5868981.412269938,
+        "note": "This is the cell internal energy at t=0, before any lambda progress. It is not E_charge."
+      },
+      "chemical_release": {
+        "e0_added_J_kg": 2631.9018404907974,
+        "E_added_J": 2631.9018404907974,
+        "intended_W_times_E_charge_J": 4290000.0,
+        "represented_chemical_over_intended": 0.0006134969325153374,
+        "source_term": "ESource = d(lambda)/dt * e0"
+      },
+      "after_complete_burn": {
+        "e_total_J_kg": 5871613.314110429,
+        "E_total_J": 5871613.314110429,
+        "note": "e_init + e0; products then follow the JWL EOS, not idealGas"
+      },
+      "counterfactuals_not_applied": {
+        "E0_Pa_if_GUI_energy_were_specific": 6992700000.0,
+        "e0_if_initiation_used_lowercase_e0": 4290000.0
+      },
+      "equivalence_to_ig": {
+        "same_W_rho_E_charge_is_energy_equivalent": false,
+        "hard_gate": "BF-JWL is the CURRENT LEGACY IMPLEMENTATION and must not be treated as an energy-matched validation baseline until the separate E0-units correction is approved.",
+        "reason": "JWL chemical add is e0=E0/rho0 from a Pa-dimensioned E0 slot. 1D currently writes a J/kg-scale GUI energy into that slot; 2D/3D write catalog JWL E0. IG adds W*E_charge to Cv*T_atm of the charge mass. Same GUI W/rho/E_charge is not energy-equivalent."
+      }
+    },
+    "2D": {
+      "source_model": "JWL_DETONATION",
+      "dimension": "2D",
+      "material_name": "TNT",
+      "user_inputs": {
+        "W_kg": 1.0,
+        "rho_charge_kg_m3": 1630.0,
+        "E_charge_J_kg_gui": 4290000.0,
+        "p_atm_Pa": 101325.0,
+        "T_atm_K": 288.0
+      },
+      "what_blastfoam_reads": {
+        "initiation_key": "E0",
+        "initiation_value_as_written": 4290000000.0,
+        "blastfoam_dimension": "Pa (J/m^3)",
+        "rho0_used_for_conversion": 1630.0,
+        "e0_J_kg": 2631901.8404907975,
+        "meaning": "Caller-supplied initiation E0, interpreted as blastFoam Pa"
+      },
+      "catalog": {
+        "JWL_E0": 4290000000.0,
+        "MATERIALS_energy_J_kg": 4290000.0
+      },
+      "reactant_initial_state": {
+        "eos": "BirchMurnaghan3 + eConst Cv=1400",
+        "e_init_J_kg": 5868981.412269938,
+        "note": "This is the cell internal energy at t=0, before any lambda progress. It is not E_charge."
+      },
+      "chemical_release": {
+        "e0_added_J_kg": 2631901.8404907975,
+        "E_added_J": 2631901.8404907975,
+        "intended_W_times_E_charge_J": 4290000.0,
+        "represented_chemical_over_intended": 0.6134969325153374,
+        "source_term": "ESource = d(lambda)/dt * e0"
+      },
+      "after_complete_burn": {
+        "e_total_J_kg": 8500883.252760734,
+        "E_total_J": 8500883.252760734,
+        "note": "e_init + e0; products then follow the JWL EOS, not idealGas"
+      },
+      "counterfactuals_not_applied": {
+        "E0_Pa_if_GUI_energy_were_specific": 6992700000.0,
+        "e0_if_initiation_used_lowercase_e0": 4290000.0
+      },
+      "equivalence_to_ig": {
+        "same_W_rho_E_charge_is_energy_equivalent": false,
+        "hard_gate": "BF-JWL is the CURRENT LEGACY IMPLEMENTATION and must not be treated as an energy-matched validation baseline until the separate E0-units correction is approved.",
+        "reason": "JWL chemical add is e0=E0/rho0 from a Pa-dimensioned E0 slot. 1D currently writes a J/kg-scale GUI energy into that slot; 2D/3D write catalog JWL E0. IG adds W*E_charge to Cv*T_atm of the charge mass. Same GUI W/rho/E_charge is not energy-equivalent."
+      }
+    },
+    "3D": {
+      "source_model": "JWL_DETONATION",
+      "dimension": "3D",
+      "material_name": "TNT",
+      "user_inputs": {
+        "W_kg": 25.0,
+        "rho_charge_kg_m3": 1630.0,
+        "E_charge_J_kg_gui": 4290000.0,
+        "p_atm_Pa": 101325.0,
+        "T_atm_K": 288.0
+      },
+      "what_blastfoam_reads": {
+        "initiation_key": "E0",
+        "initiation_value_as_written": 4290000000.0,
+        "blastfoam_dimension": "Pa (J/m^3)",
+        "rho0_used_for_conversion": 1630.0,
+        "e0_J_kg": 2631901.8404907975,
+        "meaning": "Caller-supplied initiation E0, interpreted as blastFoam Pa"
+      },
+      "catalog": {
+        "JWL_E0": 4290000000.0,
+        "MATERIALS_energy_J_kg": 4290000.0
+      },
+      "reactant_initial_state": {
+        "eos": "BirchMurnaghan3 + eConst Cv=1400",
+        "e_init_J_kg": 5868981.412269938,
+        "note": "This is the cell internal energy at t=0, before any lambda progress. It is not E_charge."
+      },
+      "chemical_release": {
+        "e0_added_J_kg": 2631901.8404907975,
+        "E_added_J": 65797546.01226994,
+        "intended_W_times_E_charge_J": 107250000.0,
+        "represented_chemical_over_intended": 0.6134969325153374,
+        "source_term": "ESource = d(lambda)/dt * e0"
+      },
+      "after_complete_burn": {
+        "e_total_J_kg": 8500883.252760734,
+        "E_total_J": 212522081.31901836,
+        "note": "e_init + e0; products then follow the JWL EOS, not idealGas"
+      },
+      "counterfactuals_not_applied": {
+        "E0_Pa_if_GUI_energy_were_specific": 6992700000.0,
+        "e0_if_initiation_used_lowercase_e0": 4290000.0
+      },
+      "equivalence_to_ig": {
+        "same_W_rho_E_charge_is_energy_equivalent": false,
+        "hard_gate": "BF-JWL is the CURRENT LEGACY IMPLEMENTATION and must not be treated as an energy-matched validation baseline until the separate E0-units correction is approved.",
+        "reason": "JWL chemical add is e0=E0/rho0 from a Pa-dimensioned E0 slot. 1D currently writes a J/kg-scale GUI energy into that slot; 2D/3D write catalog JWL E0. IG adds W*E_charge to Cv*T_atm of the charge mass. Same GUI W/rho/E_charge is not energy-equivalent."
+      }
+    }
+  }
+}

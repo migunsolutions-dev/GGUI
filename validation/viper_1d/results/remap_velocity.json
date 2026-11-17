@@ -1,0 +1,86 @@
+{
+  "jwl_note": "Separate from this remap check. Both JWL cases used TNT constants; GGUI names the phase c4.",
+  "viper_meta": {
+    "t_s": 0.0004932244899215084,
+    "domain_m": 0.99,
+    "dx_m": 0.001,
+    "mass_kg": 1.0,
+    "energy_j_kg": 4520000.0,
+    "rho_charge": 1600.0
+  },
+  "budget_to_viper_radius": {
+    "mass_kg": 5.978139854522887,
+    "energy_j": 5549399.67167766,
+    "volume_m3": 4.06437894691403
+  },
+  "readings": {
+    "ub_is_velocity": {
+      "label": "UB=velocity, UC=rho*e",
+      "totals": {
+        "mass_kg": 5.977827906184605,
+        "radial_momentum_kg_m_s": 11449.739742277618,
+        "energy_j": 20713097.06668634
+      },
+      "mass_error_rel": -5.21815055975347e-05,
+      "energy_error_rel": 2.7324932951575436,
+      "shock_r_m": 0.9895,
+      "shock_u_m_s": 0.0014829013051716824,
+      "shock_u_rankine_m_s": 0.01260498362237818,
+      "shock_p_pa": 101325.37080910591
+    },
+    "ub_is_momentum_uc_total": {
+      "label": "UB=rho*u, UC=rho*E",
+      "totals": {
+        "mass_kg": 5.977827906184605,
+        "radial_momentum_kg_m_s": 3921.941718172375,
+        "energy_j": 5526056.141649788
+      },
+      "mass_error_rel": -5.21815055975347e-05,
+      "energy_error_rel": -0.00420649645168103,
+      "shock_r_m": 0.9895,
+      "shock_u_m_s": 0.0012098862433396716,
+      "shock_u_rankine_m_s": 0.012604977523639727,
+      "shock_p_pa": 101325.37080874709
+    },
+    "ub_is_momentum_uc_internal": {
+      "label": "UB=rho*u, UC=rho*e",
+      "totals": {
+        "mass_kg": 5.977827906184605,
+        "radial_momentum_kg_m_s": 3921.941718172375,
+        "energy_j": 6897523.049258758
+      },
+      "mass_error_rel": -5.21815055975347e-05,
+      "energy_error_rel": 0.2429313903018165,
+      "shock_r_m": 0.9895,
+      "shock_u_m_s": 0.0012098862433396716,
+      "shock_u_rankine_m_s": 0.01260498362237818,
+      "shock_p_pa": 101325.37080910591
+    }
+  },
+  "ggui_identity": {
+    "t_s": 0.00049329,
+    "quiet_r_m": 1.0976322062800545,
+    "quiet_p_pa": 101325.0,
+    "quiet_rhoE": 253312.0,
+    "p_over_gamma_minus_1": 253312.50000000006,
+    "quiet_rhoU": 1.1038567835129108e-14,
+    "quiet_rho_times_u": 1.1038448333478247e-14
+  },
+  "ggui_totals_to_viper_radius": {
+    "mass_kg": 7.598225976074022,
+    "radial_momentum_kg_m_s": 3418.272373254617,
+    "energy_j": 5299457.587174082
+  },
+  "ggui_mass_error_rel": 0.27100170972504517,
+  "ggui_energy_error_rel": -0.04503948161802105,
+  "profile_at_same_time": {
+    "u_if_UB_is_velocity_max_rel": 0.9999999999217225,
+    "u_if_UB_is_momentum_max_rel": 0.952471169835853,
+    "rhoU_vs_UB_max_rel": 0.9999999999041093,
+    "rho_max_rel": 0.7458363821058986,
+    "p_if_UC_total_max_rel": 0.9142779220677956,
+    "p_if_UC_internal_max_rel": 0.9446180707448814
+  },
+  "ggui_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\ViperCmp_remap_sametime_20261003_135311",
+  "plot": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\results\\plots\\remap_velocity_same_time.png"
+}

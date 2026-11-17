@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from validation.history_quality import assess_history, comparable_peak_impulse
+from validation.history_quality import assess_history, comparable_peak_impulse, displayed_history
 
 
 def _friedlander(n: int = 40, *, complete: bool = True, t_end: float = 0.01):
@@ -99,6 +99,38 @@ class HistoryQualityTests(unittest.TestCase):
         self.assertTrue(validity.comparable)
         self.assertAlmostEqual(validity.peak_overpressure_pa, 2.0e5)
         self.assertAlmostEqual(validity.peak_time_s, 0.004)
+
+    def test_displayed_history_keeps_observed_max_and_complete_impulse(self):
+        times, pressure, impulse, atm = _friedlander(complete=True, t_end=0.01)
+        complete = displayed_history(
+            assess_history(times, pressure, impulse, p_atm=atm, end_time_s=0.01, reached_end=True)
+        )
+        self.assertTrue(complete.comparable)
+        self.assertIsNotNone(complete.captured_peak_pa)
+        self.assertIsNotNone(complete.impulse_pa_s)
+        self.assertFalse(complete.impulse_truncated)
+
+        incomplete = displayed_history(
+            assess_history(
+                *_friedlander(complete=False, t_end=0.01)[:3],
+                p_atm=atm,
+                end_time_s=0.01,
+                reached_end=True,
+            )
+        )
+        self.assertFalse(incomplete.comparable)
+        self.assertIsNotNone(incomplete.observed_max_pa)
+        self.assertIsNone(incomplete.captured_peak_pa)
+        self.assertIsNone(incomplete.impulse_pa_s)
+        self.assertTrue(incomplete.impulse_truncated)
+
+        short_run = displayed_history(
+            assess_history(times, pressure, impulse, p_atm=atm, end_time_s=0.02, reached_end=False)
+        )
+        self.assertFalse(short_run.comparable)
+        self.assertIsNotNone(short_run.captured_peak_pa)
+        self.assertIsNotNone(short_run.impulse_pa_s)
+        self.assertFalse(short_run.impulse_truncated)
 
 
 if __name__ == "__main__":

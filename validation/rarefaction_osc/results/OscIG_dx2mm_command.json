@@ -1,0 +1,14 @@
+{
+  "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\OscIG_dx2mm_20261003_152625",
+  "argv": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu-20.04",
+    "--",
+    "bash",
+    "-lc",
+    "set +u; export ZSH_NAME=\"${ZSH_NAME:-}\"; source /opt/openfoam9/etc/bashrc >/dev/null 2>&1 || true; cd /home/naor/OpenFOAM/naor-9/run/Work/OscIG_dx2mm_20261003_152625 && set -o pipefail; sed -i 's/\\r$//' Allrun Allclean 2>/dev/null || true; chmod +x Allrun Allclean 2>/dev/null || true; bash ./Allrun >/dev/null"
+  ],
+  "safe": "cd /home/naor/OpenFOAM/naor-9/run/Work/OscIG_dx2mm_20261003_152625 && set -o pipefail; sed -i 's/\\r$//' Allrun Allclean 2>/dev/null || true; chmod +x Allrun Allclean 2>/dev/null || true; bash ./Allrun >/dev/null",
+  "watchdog": false
+}

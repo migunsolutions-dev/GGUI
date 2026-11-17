@@ -1,0 +1,68 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      phaseProperties;
+    location    "constant";
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+
+phases (c4 air);
+c4
+{
+    type detonating;
+    reactants
+    {
+        thermoType { transport const; thermo eConst; equationOfState BirchMurnaghan3; }
+        equationOfState { rho0 1630; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }
+        specie { molWeight 55.0; }
+        transport { mu 0; Pr 1; }
+        thermodynamics { Cv 1400; Hf 0.0; }
+    }
+    products
+    {
+        thermoType { transport const; thermo ePolynomial; equationOfState JWL; }
+        equationOfState 
+        { 
+            rho0 1630; 
+            A 371200000000.0; B 3230000000.0; 
+            R1 4.15; R2 0.95; omega 0.3; 
+        }
+        specie { molWeight 55.0; }
+        transport { mu 0; Pr 1; }
+        thermodynamics { CvCoeffs<8> (413.15 2.1538 0 0 0 0 0 0); Sf 0.0; Hf 0.0; }
+    }
+    activationModel pressureBased;
+    initiation
+    {
+        E0 4290000.0; 
+        I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;
+        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;
+        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.022;
+        pMin 1000; 
+        useCOM no; 
+        points ((0.01535670469 0.002395127844 0)); 
+        radius 0.01317795249; 
+        vDet 7850;
+    }
+    residualRho 1e-6; residualAlpha 1e-6;
+}
+air
+{
+    type basic;
+    thermoType { transport const; thermo eConst; equationOfState idealGas; }
+    equationOfState { gamma 1.4; }
+    specie { molWeight 28.97; }
+    transport { mu 0; Pr 1; }
+    thermodynamics { type eConst; Cv 718; Hf 0; }
+    residualRho 1e-6; residualAlpha 1e-6;
+}

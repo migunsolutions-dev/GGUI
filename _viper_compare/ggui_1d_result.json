@@ -1,0 +1,14 @@
+{
+  "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_1D_viperMatch_20260904_210736",
+  "name": "Case_1D_viperMatch_20260904_210736",
+  "rc": 0,
+  "wall_s": 13.860697000054643,
+  "params": {
+    "mass_kg": 25.0,
+    "rho": 1600.0,
+    "energy": 4520000.0,
+    "radius": 1.5,
+    "dx": 0.01,
+    "cfl": 0.5
+  }
+}

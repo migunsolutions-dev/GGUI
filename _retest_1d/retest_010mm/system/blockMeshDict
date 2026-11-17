@@ -1,0 +1,49 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     |                                                 |
+|   \\  /    A nd           |                                                 |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+    location    "system";
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+
+convertToMeters 1;
+vertices
+(
+    (1.094504582 0.1088772607 -0.0143339633)
+    (1.075962361 0.2267462752 -0.02985171345)
+    (1.075962361 0.2267462752 0.02985171345)
+    (1.094504582 0.1088772607 0.0143339633)
+    (0.01048969409 0.001043475905 0.000137376209)
+    (0.01031198609 0.002173128467 -0.0002860977903)
+    (0.01031198609 0.002173128467 0.0002860977903)
+    (0.01048969409 0.001043475905 -0.000137376209)
+);
+blocks
+(
+    hex (0 3 2 1 4 7 6 5) (1 1 108) simpleGrading (1 1 1)
+);
+edges
+(
+);
+boundary
+(
+    origin     { type symmetry; faces ((4 7 6 5)); }
+    outlet     { type patch;    faces ((0 3 2 1)); }
+    axis       { type symmetry; faces ((0 4 7 3)); }
+    outerCone  { type symmetry; faces ((1 2 6 5)); }
+    wedgeFront { type wedge;    faces ((0 1 5 4)); }
+    wedgeBack  { type wedge;    faces ((3 2 6 7)); }
+);
+mergePatchPairs
+(
+);

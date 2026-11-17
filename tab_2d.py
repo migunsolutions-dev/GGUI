@@ -704,6 +704,7 @@ class Tab2D(QWidget):
         self._initialized_charge_cell_count = charge_cells
         self.set_simulation_state(SimulationState2D.INITIALIZED)
         self._on_probe_view_toggled(self.chk_view_probes.isChecked())
+        self._refresh_derived()
         self._refresh_info()
 
     def handle_initialization_failure(
@@ -935,9 +936,9 @@ class Tab2D(QWidget):
         layout = QVBoxLayout(page)
 
         group, form = self._group("Domain Definition")
-        self.spin_radius = self._double(1.5, 1e-6)
-        self.spin_height = self._double(1.5, 1e-6)
-        self.spin_cell = self._double(0.05, 1e-6)
+        self.spin_radius = self._double(1.5, 1e-6, decimals=16)
+        self.spin_height = self._double(1.5, 1e-6, decimals=16)
+        self.spin_cell = self._double(0.05, 1e-6, decimals=16)
         form.addRow("Radius:", self._with_unit(self.spin_radius, "m"))
         form.addRow("Height:", self._with_unit(self.spin_height, "m"))
         form.addRow("Base Cell Size:", self._with_unit(self.spin_cell, "m"))
@@ -962,7 +963,7 @@ class Tab2D(QWidget):
         self.cmb_material = QComboBox()
         self.cmb_material.addItems(self.materials_db.keys())
         self.cmb_shape = QComboBox()
-        self.cmb_shape.addItems(["Sphere", "Cylinder"])
+        self.cmb_shape.addItems(["Sphere", "Hemisphere", "Cylinder"])
         self.spin_mass = self._double(1.0, 1e-9)
         self.cmb_material.setMaximumWidth(self.spin_mass.maximumWidth())
         self.cmb_shape.setMaximumWidth(self.spin_mass.maximumWidth())
@@ -1025,6 +1026,10 @@ class Tab2D(QWidget):
         form.addRow("Specific time:", self.txt_source_time)
         source_resolution_row = self._with_unit(self.spin_source_resolution, "m")
         form.addRow("Source resolution:", source_resolution_row)
+        self.lbl_transfer_extent = QLabel("—")
+        self.lbl_transfer_extent.setWordWrap(True)
+        self.lbl_transfer_extent.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        form.addRow("Transfer extent:", self.lbl_transfer_extent)
         self.lbl_remap_status = QLabel("")
         self.lbl_remap_status.setWordWrap(True)
         self.lbl_remap_status.setStyleSheet(SECONDARY_INFO_STYLE)
@@ -1063,14 +1068,13 @@ class Tab2D(QWidget):
             combo.setMaximumWidth(boundary_width)
         self._set_combo_stored_value(self.cmb_bottom, BOUNDARY_SLIP)
         self.radio_stop_end = QRadioButton("Run to End Time")
-        self.radio_stop_radius = QRadioButton(
-            "Terminate at outer radius: stop when the wave reaches the domain edge "
-            "farthest from the axis; End Time is the upper bound"
-        )
+        self.radio_stop_radius = QRadioButton("Terminate at outer radius")
         self.radio_stop_end.setChecked(True)
         self.radio_stop_end.setToolTip("Run until End Time or a manual stop.")
         self.radio_stop_radius.setToolTip(
-            "Stop when the wave reaches the outer radius. End Time is the upper bound."
+            "Stop while the outgoing leading shock is still inside the outer radius. "
+            "A conservative pre-arrival margin accounts for mesh size, CFL, and "
+            "detection delay. End Time stays an upper bound."
         )
         self._stop_mode_group = QButtonGroup(group)
         self._stop_mode_group.setExclusive(True)
@@ -1107,6 +1111,13 @@ class Tab2D(QWidget):
         layout.addWidget(title)
         layout.addWidget(self.rad_fixed_mesh)
         layout.addWidget(self.rad_dyn_mesh)
+        self.chk_partial = QCheckBox("Partial-cell charge initialization")
+        self.chk_partial.setToolTip(
+            "Fixed-mesh Direct Charge only. Boundary cells get the geometric "
+            "overlap. Charge density, geometry and the mesh stay as entered. "
+            "Dynamic mesh and From 1D ignore this option."
+        )
+        layout.addWidget(self.chk_partial)
         self.btn_mesh_amr = QPushButton("Mesh & AMR")
         self.btn_mesh_amr.setToolTip(
             "Startup charge refinement and runtime wave AMR. "
@@ -1191,7 +1202,19 @@ class Tab2D(QWidget):
         self.cmb_estimator.addItems(["densityGradient"])
         self.spin_runtime_level = self._int(1, 1, 8)
         self.spin_refine_threshold = self._double(0.1, 0.0, 1e9, 6)
+        self.spin_refine_threshold.setToolTip(
+            "lowerRefineLevel. densityGradient writes a dimensionless curvature "
+            "indicator. A cell is refined when that indicator is above this value. "
+            "Indicators between this value and the unrefine threshold are held, "
+            "which requires this value to be above the unrefine threshold."
+        )
         self.spin_unrefine_threshold = self._double(0.1, 0.0, 1e9, 6)
+        self.spin_unrefine_threshold.setToolTip(
+            "unrefineLevel. A cell is unrefined when its indicator is below this "
+            "value. A uniform charge has indicator 0, so a positive threshold "
+            "removes startup refinement on the next unrefine interval. Raising "
+            "the threshold unrefines more cells. Lowering it keeps more cells."
+        )
         self.spin_refine_interval = self._int(DEFAULT_REFINE_INTERVAL, 1, 100000)
         self.spin_unrefine_interval = self._int(DEFAULT_REFINE_INTERVAL, 1, 100000)
         self.spin_unrefine_interval.setToolTip(
@@ -1200,6 +1223,11 @@ class Tab2D(QWidget):
         )
         self.spin_begin_unrefine = self._double(0.0, 0.0, 1e9, 9, " s")
         self.chk_begin_unrefine = QCheckBox("Enable")
+        self.chk_begin_unrefine.setToolTip(
+            "beginUnrefine. Skip unrefinement until this time so a startup-refined "
+            "charge can remain in place until the wave has a density gradient. "
+            "The thresholds are not changed."
+        )
         self.spin_runtime_buffer = self._int(2, 0, 20)
         self.spin_max_cells = self._int(200000000, 1, 2147483647)
         self.chk_dump_level = QCheckBox()
@@ -1342,6 +1370,14 @@ class Tab2D(QWidget):
         self.lbl_info_warning.setStyleSheet(WARNING_STYLE)
         self.lbl_info_warning.hide()
         body_layout.addWidget(self.lbl_info_warning)
+        self.lbl_charge_representation = QLabel("")
+        self.lbl_charge_representation.setObjectName("info2d_charge_representation")
+        self.lbl_charge_representation.setWordWrap(True)
+        self.lbl_charge_representation.setStyleSheet(WARNING_STYLE)
+        self.lbl_charge_representation.hide()
+        self.lbl_charge_representation.setMinimumHeight(0)
+        self.lbl_charge_representation.setMaximumHeight(0)
+        body_layout.addWidget(self.lbl_charge_representation)
         body_layout.addStretch()
         layout.addWidget(body, 1)
         sample_label = next(iter(self._info_row_widgets.values()))[0]
@@ -1356,11 +1392,11 @@ class Tab2D(QWidget):
         body_h = (
             margins.top()
             + margins.bottom()
-            + 5 * row_h
-            + 4 * rows.verticalSpacing()
+            + 6 * row_h
+            + 5 * rows.verticalSpacing()
         )
         header_h = max(title.sizeHint().height(), title.fontMetrics().height() + 10)
-        frame.setFixedHeight(header_h + body_h)
+        frame.setMinimumHeight(header_h + body_h)
 
         # Compatibility names retained for callers while rows are state-driven.
         self.lbl_radial_cells_title, self.lbl_radial_cells = self._info_row_widgets[
@@ -1400,7 +1436,8 @@ class Tab2D(QWidget):
         host_layout = QHBoxLayout(self._status_caption_host)
         host_layout.setContentsMargins(0, 0, 0, 0)
         host_layout.setSpacing(8)
-        host_layout.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        host_layout.setAlignment(Qt.AlignVCenter)
+        self._status_caption_host.setMinimumHeight(36)
         self._status_caption_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.btn_fit = QPushButton("Fit")
         controls.addWidget(self._status_caption_host, 1)
@@ -1417,7 +1454,8 @@ class Tab2D(QWidget):
         for widget in widgets:
             if widget is None:
                 continue
-            layout.addWidget(widget, 0)
+            layout.addWidget(widget, 1)
+            widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             if isinstance(widget, QLabel):
                 widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
@@ -1529,7 +1567,7 @@ class Tab2D(QWidget):
         self.lbl_state = QLabel("State: Draft")
         self.lbl_state.setWordWrap(True)
         self.lbl_state.setMaximumWidth(198)
-        self.lbl_state.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self.lbl_state.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         v.addWidget(self.lbl_state)
         self.chk_log_scale = QCheckBox("Log scale")
         v.addWidget(self.chk_log_scale)
@@ -1637,6 +1675,7 @@ class Tab2D(QWidget):
         self.cmb_material.currentTextChanged.connect(self._on_material_changed)
         self.chk_begin_unrefine.toggled.connect(self._apply_enablement)
         self.chk_balancing.toggled.connect(self._apply_enablement)
+        self.chk_partial.toggled.connect(self._refresh_derived)
         self.cmb_view_mode.currentTextChanged.connect(self._on_view_changed)
         self.chk_view_mirror.toggled.connect(self._on_mirror_checkbox_toggled)
         self.cmb_time.currentTextChanged.connect(self._on_time_selector_changed)
@@ -1740,7 +1779,14 @@ class Tab2D(QWidget):
         direct = self.cmb_source.currentText() == DIRECT_SOURCE
         direct_ig = direct and is_ideal_gas_source(self.cmb_method.currentData())
         dynamic = self.cmb_mesh_mode.currentText() == DYNAMIC_MESH
-        cylinder = (not direct_ig) and self.cmb_shape.currentText() == "Cylinder"
+        partial_ok = direct and not dynamic
+        self.chk_partial.setVisible(partial_ok)
+        self.chk_partial.setEnabled(partial_ok)
+        if not partial_ok and self.chk_partial.isChecked():
+            self.chk_partial.blockSignals(True)
+            self.chk_partial.setChecked(False)
+            self.chk_partial.blockSignals(False)
+        cylinder = direct and self.cmb_shape.currentText() == "Cylinder"
         # Remap imports initial fields only. Target HOB remains user-controlled
         # geometry/metadata (charge centre, burst class, UFC/KB, validation).
         self.grp_charge.setEnabled(True)
@@ -1767,7 +1813,7 @@ class Tab2D(QWidget):
         self.lbl_ld_title.setVisible(cylinder)
         self.lbl_charge_l.setVisible(cylinder)
         self.lbl_length_title.setVisible(cylinder)
-        self._set_form_row_visible(self.cmb_shape, direct and not direct_ig)
+        self._set_form_row_visible(self.cmb_shape, direct)
         self._set_form_row_visible(self.spin_det_height, direct and not direct_ig)
         self.cmb_material.setToolTip(
             "Density and energy presets only. Ideal-Gas does not use JWL coefficients."
@@ -1840,13 +1886,13 @@ class Tab2D(QWidget):
         self.apply_last_1d_remap_default()
 
     def _linked_mapped_radius_m(self) -> float:
-        """R_remap from the linked 1D handoff. Never a typed GUI value."""
-        from remap_snapshot_1d import declared_remap_radius_m
+        """Source 1D configured domain radius. Never a typed GUI value."""
+        from remap_extent import configured_domain_radius_1d
 
         path = (self._remap_case_path or "").strip()
         if not path:
             return 0.0
-        found = declared_remap_radius_m(path)
+        found = configured_domain_radius_1d(path).radius_m
         return float(found) if found is not None else 0.0
 
     def _set_remap_case_path(self, path: str, *, from_last_1d: bool) -> None:
@@ -1874,13 +1920,24 @@ class Tab2D(QWidget):
         if self.cmb_source.currentText() != REMAP_SOURCE:
             label.hide()
             label.setText("")
+            transfer_lbl = getattr(self, "lbl_transfer_extent", None)
+            if transfer_lbl is not None:
+                transfer_lbl.setText("—")
             return
         label.show()
-        from remap_snapshot_1d import availability_for_case, display_text, transfer_limit_notes
+        from remap_extent import configured_domain_radius_1d, transfer_limit_notes
+        from remap_snapshot_1d import availability_for_case, display_text
 
         avail = availability_for_case(self._remap_case_path)
         parts = [display_text(avail) or avail.message or "Remap is unavailable."]
         source_path = (self._remap_case_path or "").strip()
+        extent = configured_domain_radius_1d(source_path) if source_path else None
+        transfer_lbl = getattr(self, "lbl_transfer_extent", None)
+        if transfer_lbl is not None:
+            if extent is not None and extent.ok and extent.radius_m:
+                transfer_lbl.setText(f"{extent.radius_m:g} m (source 1D domain, read-only)")
+            else:
+                transfer_lbl.setText("unavailable (source domain metadata required)")
         if source_path:
             source_name = os.path.basename(os.path.normpath(source_path))
             if self._remap_from_last_1d:
@@ -1889,15 +1946,15 @@ class Tab2D(QWidget):
                 parts.append(f"Source: {source_name}.")
             if avail.physical_time is not None:
                 parts.append(f"Source physical time: {avail.physical_time:.6g} s.")
-        parts.extend(transfer_limit_notes(source_path, self._linked_mapped_radius_m()))
-        if source_path and self._linked_mapped_radius_m() <= 0.0:
-            parts.append(
-                "A valid 1D remap is required. Mapped radius is taken from the linked 1D remap radius."
-            )
+        parts.extend(transfer_limit_notes(source_path))
+        if extent is not None and not extent.ok:
+            parts.append(extent.message)
         label.setText(" ".join(p for p in parts if p).strip())
         warn = (
             avail.status in ("invalid", "stale", "missing") and not avail.snapshot_available
-        ) or any("Remap = No" in p or "stays ambient" in p for p in parts)
+        ) or (extent is not None and not extent.ok) or any(
+            "clipped" in p.lower() or "padding" in p.lower() for p in parts
+        )
         if warn:
             label.setStyleSheet(WARNING_STYLE)
         else:
@@ -2066,6 +2123,7 @@ class Tab2D(QWidget):
                 self.lbl_charge_r.setText("—")
                 self.lbl_charge_d.setText("—")
                 self.lbl_charge_l.setText("—")
+                self._set_charge_representation("")
                 self._refresh_info()
                 return
             inputs = self.get_case_inputs()
@@ -2087,11 +2145,18 @@ class Tab2D(QWidget):
                     self.lbl_effective_domain.setText("")
                     self.lbl_effective_domain.setToolTip("")
             charge = physical_charge_geometry(inputs)
-            radius = charge.radius_m if charge.shape == "Sphere" else charge.cylinder_radius_m
+            radius = (
+                charge.radius_m
+                if charge.shape in ("Sphere", "Hemisphere")
+                else charge.cylinder_radius_m
+            )
             self.lbl_charge_r.setText(f"{radius:.6g} m")
             self.lbl_charge_d.setText(f"{2 * radius:.6g} m")
             self.lbl_charge_l.setText(
                 f"{charge.length_m:.6g} m" if charge.shape == "Cylinder" else "—"
+            )
+            self._set_charge_representation(
+                self._charge_representation_text(inputs, domain, charge, result)
             )
             if result.seed_plan:
                 self.lbl_seed_plan.setText(
@@ -2149,7 +2214,141 @@ class Tab2D(QWidget):
                 exc=exc,
                 level=logging.ERROR,
             )
+            self._set_charge_representation("")
         self._refresh_info()
+
+    _EMPTY_SELECTION_NOTICE = (
+        "No cell centre lies inside the requested charge. "
+        "Initialization will not place it."
+    )
+
+    def _set_charge_representation(self, text: str) -> None:
+        """Keep the charge-mass diagnostic out of the panel.
+
+        ``_charge_representation_text`` still builds the full diagnostic, including
+        the mass, wedge, and startup-refinement sentences appended after an empty
+        selection. Only the empty-selection sentence itself is shown.
+        """
+        label = getattr(self, "lbl_charge_representation", None)
+        if label is None:
+            return
+        raw = text or ""
+        shown = self._EMPTY_SELECTION_NOTICE if raw.startswith("No cell centre lies inside") else ""
+        label.setText(shown)
+        if not shown:
+            label.setMinimumHeight(0)
+            label.setMaximumHeight(0)
+            label.hide()
+            return
+        label.setMaximumHeight(16777215)
+        width = max(label.width(), 360)
+        rect = label.fontMetrics().boundingRect(0, 0, width, 1000, int(Qt.TextWordWrap), shown)
+        label.setMinimumHeight(rect.height() + 6)
+        label.show()
+
+    def _measured_charge_notice(self, inputs) -> str:
+        case_dir = getattr(self, "_active_case_dir", None)
+        if not case_dir or getattr(self, "_state", None) != SimulationState2D.INITIALIZED:
+            return ""
+        from charge_mass_2d import format_measured_notice, read_measured_charge
+
+        stats = read_measured_charge(case_dir)
+        if not stats:
+            return ""
+        if abs(float(stats.get("requested_mass_kg", -1)) - float(inputs.mass_kg)) > 1.0e-9:
+            return ""
+        if abs(float(stats.get("prescribed_density_kg_m3", -1)) - float(inputs.rho_charge)) > 1.0e-6:
+            return ""
+        if abs(float(stats.get("cell_size_m") or -1) - float(inputs.cell_size)) > 1.0e-12:
+            return ""
+        return format_measured_notice(stats)
+
+    def _charge_representation_text(self, inputs, domain, charge, result) -> str:
+        from axisymmetric_2d import (
+            direct_selected_volume_m3,
+            initialization_charge_notice,
+        )
+
+        if domain is None or inputs.initialization_source != DIRECT_SOURCE:
+            return ""
+        radius = (
+            float(charge.radius_m)
+            if charge.shape in ("Sphere", "Hemisphere")
+            else float(charge.cylinder_radius_m)
+        )
+        count, volume = direct_selected_volume_m3(
+            domain,
+            float(inputs.height_of_burst),
+            charge.shape,
+            radius,
+            length_m=float(getattr(charge, "length_m", 0.0) or 0.0),
+        )
+        seed_plan = getattr(result, "seed_plan", None)
+        seed_level = int(seed_plan.level_effective) if seed_plan is not None else 0
+        # The seed plan is the startup-refinement decision. Dynamic Mesh alone
+        # is not enough: Off, or a plan whose level is zero, does not refine.
+        startup_refinement = seed_plan is not None and seed_level > 0
+        if (
+            inputs.initialization_source == DIRECT_SOURCE
+            and inputs.mesh_mode == FIXED_MESH
+            and bool(getattr(inputs, "partial_cell_initialization", False))
+        ):
+            from partial_cell_2d import analytic_charge
+
+            stats = analytic_charge(inputs)
+            sector = float(stats["represented_mass_kg"]) / 36.0
+            return (
+                f"Partial-cell initialization. Charge density stays "
+                f"{float(inputs.rho_charge):.4g} kg/m³. "
+                f"Requested mass is {stats['requested_mass_kg']:.4g} kg. "
+                f"Represented mass is {stats['represented_mass_kg']:.4g} kg "
+                f"({100.0 * stats['mass_discrepancy']:+.2f}%). "
+                f"Mesh-sector mass is {sector:.4g} kg; "
+                "the full-charge figure multiplies by 36."
+            )
+        measured = self._measured_charge_notice(inputs)
+        if measured:
+            notice = measured
+        else:
+            notice = initialization_charge_notice(
+                source=inputs.initialization_source,
+                method=(
+                    "Ideal-Gas"
+                    if is_ideal_gas_source(getattr(inputs, "source_model", None))
+                    else "JWL"
+                ),
+                mesh_mode=inputs.mesh_mode,
+                nominal_density=float(inputs.rho_charge),
+                requested_mass=float(inputs.mass_kg),
+                selected_cells=count,
+                selected_volume_m3=volume,
+                seed_level=seed_level,
+                startup_refinement=startup_refinement,
+            )
+            if charge.shape == "Hemisphere" and notice:
+                notice += (
+                    " Requested mass is the full hemisphere. "
+                    "The mesh-sector figure is that mass divided by 36."
+                )
+        extra = self._uniform_seed_unrefine_notice(inputs, seed_level)
+        if extra:
+            notice = f"{notice} {extra}".strip()
+        return notice
+
+    @staticmethod
+    def _uniform_seed_unrefine_notice(inputs, seed_level: int) -> str:
+        if inputs.mesh_mode != DYNAMIC_MESH or int(seed_level) <= 0:
+            return ""
+        if getattr(inputs, "begin_unrefine", None) is not None:
+            return ""
+        if float(inputs.unrefine_threshold) <= 0.0:
+            return ""
+        return (
+            "The startup mesh is uniform, so its density-gradient indicator is 0. "
+            "Unrefinement is allowed from the first step and the unrefine threshold "
+            "is above 0, so that startup refinement is removed before the wave has "
+            "a gradient. Begin unrefine delays the removal. Thresholds are not changed."
+        )
 
     @staticmethod
     def _format_info_length(value: float) -> str:
@@ -2168,7 +2367,7 @@ class Tab2D(QWidget):
         centre_h = float(inputs.height_of_burst)
         radius = (
             float(charge.radius_m)
-            if charge.shape == "Sphere"
+            if charge.shape in ("Sphere", "Hemisphere")
             else float(charge.cylinder_radius_m)
         )
         tol = 1.0e-12
@@ -2268,20 +2467,35 @@ class Tab2D(QWidget):
         if charge is None:
             return []
         radius = (
-            charge.radius_m if charge.shape == "Sphere" else charge.cylinder_radius_m
+            charge.radius_m
+            if charge.shape in ("Sphere", "Hemisphere")
+            else charge.cylinder_radius_m
         )
         if not dynamic:
-            charge_cells = (
-                self._initialized_charge_cell_count
-                if initialized and self._initialized_charge_cell_count is not None
-                else self._fixed_direct_charge_cells(domain, inputs, charge)
-            )
+            if (
+                inputs.initialization_source == DIRECT_SOURCE
+                and bool(getattr(inputs, "partial_cell_initialization", False))
+            ):
+                from partial_cell_2d import analytic_charge
+
+                stats = analytic_charge(inputs)
+                charge_cells = (
+                    f"{int(stats['full_cells'])} full + "
+                    f"{int(stats['partial_cells'])} partial"
+                )
+            else:
+                count = (
+                    self._initialized_charge_cell_count
+                    if initialized and self._initialized_charge_cell_count is not None
+                    else self._fixed_direct_charge_cells(domain, inputs, charge)
+                )
+                charge_cells = f"{int(count):,}"
             return [
                 ("method", "Ideal-Gas" if is_ideal_gas_source(getattr(inputs, "source_model", None)) else "JWL"),
                 ("radius_cells", f"{domain.radial_cells:,}"),
                 ("height_cells", f"{domain.vertical_cells:,}"),
                 ("charge_radius", self._format_info_length(radius)),
-                ("charge_cells", f"{int(charge_cells):,}"),
+                ("charge_cells", str(charge_cells)),
                 (
                     "total_cells",
                     f"{actual_total if actual_total is not None else domain.total_cells:,}",
@@ -2465,14 +2679,7 @@ class Tab2D(QWidget):
             cell_size=cell_size,
             initialization_source=self.cmb_source.currentText(),
             source_model=normalize_source_model(self.cmb_method.currentData()),
-            charge_shape=(
-                "Sphere"
-                if (
-                    self.cmb_source.currentText() == DIRECT_SOURCE
-                    and is_ideal_gas_source(self.cmb_method.currentData())
-                )
-                else self.cmb_shape.currentText()
-            ),
+            charge_shape=self.cmb_shape.currentText(),
             height_of_burst=self.spin_hob.value(),
             detonation_height=self.spin_det_height.value(),
             charge_aspect=self.spin_ld.value(),
@@ -2499,6 +2706,11 @@ class Tab2D(QWidget):
             cycle_write=self._cycle_write,
             keep_openfoam_time_folders=self._keep_openfoam_time_folders,
             cores=self.spin_cores.value(),
+            partial_cell_initialization=(
+                self.chk_partial.isChecked()
+                and self.cmb_source.currentText() == DIRECT_SOURCE
+                and self.cmb_mesh_mode.currentText() == FIXED_MESH
+            ),
             mesh_mode=self.cmb_mesh_mode.currentText(),
             charge_seed_mode=self.cmb_seed_mode.currentText(),
             charge_refinement_level=self.spin_seed_level.value(),
@@ -2636,6 +2848,7 @@ class Tab2D(QWidget):
                 (self.chk_dump_level, "dump_level"),
                 (self.chk_refine_probes, "refine_probes"),
                 (self.chk_balancing, "enable_balancing"),
+                (self.chk_partial, "partial_cell_initialization"),
                 (self.chk_view_mesh, "show_mesh"),
                 (self.chk_view_probes, "show_probes"),
                 (self.chk_log_scale, "log_scale"),

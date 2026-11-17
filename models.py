@@ -120,6 +120,7 @@ class ObstacleData:
     offset_y: float = 0.0
     offset_z: float = 0.0
     refinement_level: int = 1
+    units: str = "m"  # Legacy saved scales already converted coordinates to metres.
 
 @dataclass(frozen=True)
 class CaseInputs3D:

@@ -48,6 +48,7 @@ from result_storage import (
 )
 from validation.probes import latest_probe_field_file
 from remap_snapshot_1d import write_snapshot_after_run
+from base_generator import AMR_RECONSTRUCT_ALL_TIMES
 from wsl_runtime import (
     build_case_command_argv,
     build_wsl_argv,
@@ -634,12 +635,16 @@ class SolverRunner(QThread):
                 "and was stopped after timeout. Check log.reconstructPar / debug_summary.txt."
             )
             return 1
-        command = self._reconstruct_command(
-            latest=not all_new_times, log_name="log.reconstructFinal"
-        )
-        label = "reconstructParMesh + reconstructPar" if self._uses_adaptive_mesh() else (
-            "reconstructPar -newTimes" if all_new_times else "reconstructPar -latestTime"
-        )
+        if self._uses_adaptive_mesh():
+            command = AMR_RECONSTRUCT_ALL_TIMES.strip()
+            label = "reconstructParMesh + reconstructPar (all AMR times)"
+        else:
+            command = self._reconstruct_command(
+                latest=not all_new_times, log_name="log.reconstructFinal"
+            )
+            label = (
+                "reconstructPar -newTimes" if all_new_times else "reconstructPar -latestTime"
+            )
         self.status_signal.emit(f"Final reconstruction ({label})...")
         proc = None
         try:
@@ -675,8 +680,13 @@ class SolverRunner(QThread):
         requested = record.requested_stop_radius_m
         if requested is None:
             return
+        probe_target = (
+            record.handoff_radius_m
+            if record.handoff_radius_m is not None
+            else requested
+        )
         if self._wave_probe_file is None:
-            resolved = resolve_arrival_probe(case_dir, float(requested))
+            resolved = resolve_arrival_probe(case_dir, float(probe_target))
             if resolved is None:
                 return
             fo, index, loc, probe_r = resolved
@@ -716,7 +726,7 @@ class SolverRunner(QThread):
             sample_time, pressures, _count = parsed
             if idx < 0 or idx >= len(pressures):
                 continue
-            if record.remap_for_2d:
+            if record.handoff_radius_m is not None or record.remap_for_2d:
                 reached = primary_shock_at_probe(pressures[idx], record.p_atm)
             else:
                 reached = overpressure_arrived(
@@ -744,11 +754,12 @@ class SolverRunner(QThread):
         self._watchdog_triggered = True
         if record.handoff_radius_m is not None:
             self.status_signal.emit(
-                f"Wave reached remap handoff radius ({radius_str} m). Stopping simulation."
+                f"Leading shock at pre-arrival station ({radius_str} m); "
+                "stopping while the front is still inside the stop radius."
             )
         else:
             self.status_signal.emit(
-                f"Wave reached requested radius ({radius_str} m). Stopping simulation."
+                f"Leading shock at pre-arrival station ({radius_str} m). Stopping simulation."
             )
         record.watchdog_write_requested = bool(request_solver_write_and_stop(case_dir))
         save_wave_stop(case_dir, record, stop_kind)

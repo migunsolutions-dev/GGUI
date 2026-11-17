@@ -1,0 +1,11 @@
+Viper Blast v1.31.0 
+Date (day, month, year) & time: 5 9 2026 12:38:16
+1D Simulation 
+  Method 1
+  Domain radius is 1.200000 divided into 2400 cells
+  Left  boundary: reflecting (spherical symmetry)
+  Right boundary: terminating
+  cell size:               0.000500 
+  CFL coefficient:         0.500000
+  Atmospheric pressure:    101325.000000
+  Atmospheric temperature: 288.000000

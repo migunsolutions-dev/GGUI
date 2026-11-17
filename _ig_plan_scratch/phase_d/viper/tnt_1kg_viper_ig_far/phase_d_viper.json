@@ -1,0 +1,15 @@
+{
+  "series": "far",
+  "case_dir": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_far",
+  "method_od_readback": {
+    "method_od": 1,
+    "jwlflag_od": 0,
+    "charge_density_od": 1630.0,
+    "charge_energy_od": 4290000.0,
+    "charge_mass_od": 1.0
+  },
+  "method_confirm_file": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_far\\viper_RunSummary.txt",
+  "wall_s": 43.67011329997331,
+  "returncode": 0,
+  "rule": "validation only; method_od=1 asserted and read back"
+}

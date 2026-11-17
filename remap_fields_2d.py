@@ -29,7 +29,7 @@ from remap_native_io import (
 
 MAPPING_METHOD = "radial_from_target_charge_center"
 GROUND_CLIP = "domain_z_ge_0_no_mirror"
-RADIUS_POLICY = "user_mapped_radius"
+RADIUS_POLICY = "source_configured_domain"
 
 _BELOW_GROUND = -1.0e-15
 _R_FLOOR = 1.0e-20
@@ -47,22 +47,23 @@ def source_radius_rz(r_2d, z_2d, hob_m: float):
 
 
 def effective_mapped_radius(r_1d, mapped_radius: float = 0.0) -> float:
-    """Physical receiving-region radius: the user remap limit.
+    """Physical receiving-region radius: the source configured domain.
 
-    Source-mesh padding beyond that limit is numerical only and is not copied.
-    If the user radius is unset, fall back to the 1D profile extent.
+    Mesh padding beyond that domain is numerical and is not copied.
+    Destination clipping is rejected before this function runs.
     """
-    r_1d = np.asarray(r_1d, dtype=float)
-    r_max = float(np.max(r_1d)) if r_1d.size else 0.0
     try:
-        user = float(mapped_radius or 0.0)
+        domain = float(mapped_radius or 0.0)
     except (TypeError, ValueError):
-        user = 0.0
-    if not np.isfinite(user) or user <= 0.0:
-        return max(r_max, 0.0)
-    if r_max <= 0.0:
-        return user
-    return min(user, r_max)
+        domain = 0.0
+    if np.isfinite(domain) and domain > 0.0:
+        return domain
+    r = np.asarray(r_1d, dtype=float)
+    if r.size == 0 or not np.any(np.isfinite(r)):
+        raise ValueError(
+            "Source configured domain radius is missing; transfer will not invent an extent."
+        )
+    return float(np.nanmax(r))
 
 
 def interpolate_radial(r_source, r_1d, values_1d):
@@ -206,6 +207,7 @@ def remap_region_metadata(
         "center": center,
         "radius_policy": RADIUS_POLICY,
         "requested_mapped_radius_m": float(mapped_radius or 0.0),
+        "source_domain_radius_m": float(mapped_radius or 0.0),
         "ground_clip": GROUND_CLIP,
         "mapping_method": MAPPING_METHOD,
         "source_time": str(source_time or ""),
@@ -464,14 +466,34 @@ def run_case_remap(
     z_2d = centres[:, 1]
     n_cells = len(r_src)
     zero_dir = "0.orig" if os.path.isdir("0.orig") else "0"
-    r_lim = effective_mapped_radius(data_1d["r"], mapped_radius)
+    try:
+        domain = float(mapped_radius or 0.0)
+    except (TypeError, ValueError):
+        domain = 0.0
+    if not np.isfinite(domain) or domain <= 0.0:
+        try:
+            from remap_extent import configured_domain_radius_1d
+
+            extent = configured_domain_radius_1d(source_case)
+            if extent.ok and extent.radius_m:
+                domain = float(extent.radius_m)
+        except Exception:
+            domain = 0.0
+    if not np.isfinite(domain) or domain <= 0.0:
+        print(
+            "remap_2d: source configured domain radius is missing; "
+            "transfer will not invent an extent",
+            file=sys.stderr,
+        )
+        return 1
+    r_lim = effective_mapped_radius(data_1d["r"], domain)
     if _profile_is_ideal_gas(resolved):
         return _write_ideal_gas_state(
             data_1d=data_1d,
             r_2d=r_2d,
             z_2d=z_2d,
             hob=hob,
-            mapped_radius=mapped_radius,
+            mapped_radius=domain,
             zero_dir=zero_dir,
             out_dir=out_dir,
             n_cells=n_cells,
@@ -503,7 +525,7 @@ def run_case_remap(
         hob,
         data_1d["r"],
         data_1d,
-        mapped_radius=mapped_radius,
+        mapped_radius=domain,
         ambient=ambient,
     )
     unused_rho_c4 = 1600.0

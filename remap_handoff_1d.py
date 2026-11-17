@@ -1,17 +1,16 @@
-"""Geometric 1D -> 2D remap handoff: stop 10 source cells before R_user.
+"""Pre-arrival terminate-at-radius: stop while the leading shock is still inside R_stop.
 
-R_user (the radius entered for 1D->2D remap) is the maximum radius the
-incident shock may reach in the 1D free-field model. The 10-cell buffer
-is created *inside* that limit:
+Transfer extent is the source configured domain (see remap_extent). A smaller
+explicit stopping radius controls termination only.
 
-    R_handoff = R_user - 10 * dr_1D
+The watchdog sits at R_detect = R_stop - margin, and fires on the outgoing
+primary shock (p/p_atm), not on the location of maximum pressure.
 
-so undisturbed source-domain air remains between the primary front and
-any target-model geometry that may begin immediately outside R_user.
-
-Handoff fires when the *primary shock* reaches the existing watchdog probe
-at R_handoff. That is a compression-ratio test against the known ambient,
-not a fixed overpressure in Pa.
+Margin accounts for:
+- locating the leading front to a cell (LOCATE_CELLS * dr)
+- wave advance before the next watchdog sample (interval * CFL * dr)
+- writeNow / adaptation slack (WRITE_CELLS * dr)
+- Python probe-file poll missing samples (POLL_STEPS * CFL * dr)
 
 Qt-free. No full-field scan during the run.
 """
@@ -22,57 +21,111 @@ import math
 import os
 from typing import Any, Dict, Iterable, Optional, Sequence
 
+# Conservative cell counts that compose the pre-arrival margin.
+PRE_ARRIVAL_LOCATE_CELLS = 2
+PRE_ARRIVAL_WRITE_CELLS = 2
+PRE_ARRIVAL_POLL_STEPS = 12
+# Watchdog probe write interval. The pre-arrival margin uses the same count so
+# a coarser sample cannot overtake R_stop. Not used for 2D/3D watchdogs.
+PRE_ARRIVAL_DETECT_INTERVAL_STEPS = 10
+# Alias kept for older tests/imports: total cells in the default CFL=0.5 margin.
 REMAP_FRONT_BUFFER_CELLS_1D = 10
 HANDOFF_FILENAME = "ggui_remap_handoff.json"
-HANDOFF_RULE = "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D"
+HANDOFF_RULE = (
+    "R_detect = R_stop - (LOCATE_CELLS + WRITE_CELLS)*dr "
+    "- (DETECT_INTERVAL + POLL_STEPS)*maxCo*dr"
+)
 # Strong-shock discriminator: p / p_atm. Acoustic/precursor plateaus stay
 # near 1; the primary blast front is a compression of this order or larger.
 PRIMARY_SHOCK_COMPRESSION_RATIO = 2.0
 HANDOFF_CRITERION = (
-    "primary_shock_at_handoff_radius: watchdog_probe at R_handoff "
-    "reaches p/p_atm >= PRIMARY_SHOCK_COMPRESSION_RATIO; "
-    "R_handoff = R_user - REMAP_FRONT_BUFFER_CELLS_1D * dr_1D"
+    "primary_shock_pre_arrival: watchdog_probe at R_detect "
+    "reaches p/p_atm >= PRIMARY_SHOCK_COMPRESSION_RATIO while the leading "
+    "front is still inside R_stop; "
+    + HANDOFF_RULE
 )
 
 
 class HandoffGeometryError(ValueError):
-    """R_remap is too small for the fixed 10-cell front buffer."""
+    """R_stop is too small for a conservative pre-arrival detection station."""
+
+
+def pre_arrival_margin_m(
+    dr_1d: float,
+    *,
+    max_cfl: float = 0.5,
+    detection_interval_steps: int = PRE_ARRIVAL_DETECT_INTERVAL_STEPS,
+    locate_cells: int = PRE_ARRIVAL_LOCATE_CELLS,
+    write_cells: int = PRE_ARRIVAL_WRITE_CELLS,
+    poll_steps: int = PRE_ARRIVAL_POLL_STEPS,
+) -> float:
+    """Distance that keeps the written leading front inside R_stop."""
+    try:
+        dr = float(dr_1d)
+        cfl = float(max_cfl)
+        n_det = int(detection_interval_steps)
+        n_loc = int(locate_cells)
+        n_write = int(write_cells)
+        n_poll = int(poll_steps)
+    except (TypeError, ValueError) as exc:
+        raise HandoffGeometryError(
+            "Pre-arrival margin needs a positive cell size and CFL."
+        ) from exc
+    if not math.isfinite(dr) or dr <= 0.0:
+        raise HandoffGeometryError("1D cell size must be a positive finite length.")
+    if not math.isfinite(cfl) or cfl <= 0.0:
+        raise HandoffGeometryError("CFL / maxCo must be a positive finite number.")
+    if min(n_det, n_loc, n_write, n_poll) < 0 or n_det < 1:
+        raise HandoffGeometryError("Pre-arrival step counts must be non-negative.")
+    per_step = cfl * dr
+    return (n_loc + n_write) * dr + (n_det + n_poll) * per_step
 
 
 def physical_buffer_m(
     dr_1d: float,
     buffer_cells: int = REMAP_FRONT_BUFFER_CELLS_1D,
+    *,
+    max_cfl: float = 0.5,
 ) -> float:
-    return int(buffer_cells) * float(dr_1d)
+    """Backward-compatible name: pre-arrival margin (cells arg ignored)."""
+    del buffer_cells
+    return pre_arrival_margin_m(dr_1d, max_cfl=max_cfl)
 
 
 def handoff_radius_m(
-    r_remap: float,
+    r_stop: float,
     dr_1d: float,
     buffer_cells: int = REMAP_FRONT_BUFFER_CELLS_1D,
+    *,
+    max_cfl: float = 0.5,
+    detection_interval_steps: int = PRE_ARRIVAL_DETECT_INTERVAL_STEPS,
 ) -> float:
-    """Return R_handoff. Does not shrink the user-defined maximum radius."""
+    """Watchdog / detection radius strictly inside R_stop.
+
+    Does not change the source-domain transfer extent.
+    """
+    del buffer_cells
     try:
-        r = float(r_remap)
+        r = float(r_stop)
         dr = float(dr_1d)
-        n = int(buffer_cells)
     except (TypeError, ValueError) as exc:
         raise HandoffGeometryError(
-            "Remap handoff needs a positive remap radius and 1D cell size."
+            "Terminate-at-radius needs a positive stop radius and 1D cell size."
         ) from exc
     if not math.isfinite(r) or r <= 0.0:
-        raise HandoffGeometryError("Remap radius must be a positive finite length.")
+        raise HandoffGeometryError("Stop radius must be a positive finite length.")
     if not math.isfinite(dr) or dr <= 0.0:
         raise HandoffGeometryError("1D cell size must be a positive finite length.")
-    if n < 1:
-        raise HandoffGeometryError("Remap front buffer cells must be at least 1.")
-    buffer_m = physical_buffer_m(dr, n)
-    if r <= buffer_m:
+    margin = pre_arrival_margin_m(
+        dr, max_cfl=max_cfl, detection_interval_steps=detection_interval_steps
+    )
+    if r <= margin:
         raise HandoffGeometryError(
-            f"Remap radius {r:g} m is too small for a {n}-cell front buffer "
-            f"at dr_1D={dr:g} m (need R_remap > {buffer_m:g} m)."
+            f"Stop radius {r:g} m is too small for a conservative pre-arrival "
+            f"margin of {margin:g} m at dr={dr:g} m, maxCo={float(max_cfl):g}. "
+            "Increase Domain Radius / stop radius, or coarsen the 1D cell size."
         )
-    return r - buffer_m
+    return r - margin
 
 
 def primary_shock_compression_ratio(pressure: float, p_atm: float) -> Optional[float]:
@@ -177,18 +230,31 @@ def uses_remap_handoff(inputs: Any) -> bool:
 
 
 def handoff_plan(
-    r_remap: float,
+    r_stop: float,
     dr_1d: float,
     *,
     buffer_cells: int = REMAP_FRONT_BUFFER_CELLS_1D,
     source_1d_case: str = "",
+    configured_domain_radius_m: Optional[float] = None,
+    max_cfl: float = 0.5,
 ) -> Dict[str, Any]:
-    r_h = handoff_radius_m(r_remap, dr_1d, buffer_cells)
+    r_h = handoff_radius_m(r_stop, dr_1d, buffer_cells, max_cfl=max_cfl)
+    margin = pre_arrival_margin_m(dr_1d, max_cfl=max_cfl)
+    domain = (
+        float(configured_domain_radius_m)
+        if configured_domain_radius_m is not None
+        else float(r_stop)
+    )
     return {
-        "remap_radius_m": float(r_remap),
+        "configured_domain_radius_m": float(domain),
+        "source_domain_radius_m": float(domain),
+        "remap_radius_m": float(domain),
+        "requested_stop_radius_m": float(r_stop),
         "dr_1d_m": float(dr_1d),
+        "max_cfl": float(max_cfl),
+        "pre_arrival_margin_m": float(margin),
         "remap_front_buffer_cells": int(buffer_cells),
-        "physical_buffer_m": physical_buffer_m(dr_1d, buffer_cells),
+        "physical_buffer_m": float(margin),
         "handoff_radius_m": float(r_h),
         "handoff_rule": HANDOFF_RULE,
         "handoff_criterion": HANDOFF_CRITERION,

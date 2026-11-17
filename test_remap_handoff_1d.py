@@ -1,4 +1,4 @@
-"""Fixed 10-cell 1D -> 2D remap handoff (no 8 kPa radius rule)."""
+"""Pre-arrival 1D terminate-at-radius (leading front, not 8 kPa)."""
 from __future__ import annotations
 
 import inspect
@@ -19,6 +19,10 @@ from models import (
 )
 from remap_handoff_1d import (
     HANDOFF_CRITERION,
+    PRE_ARRIVAL_DETECT_INTERVAL_STEPS,
+    PRE_ARRIVAL_LOCATE_CELLS,
+    PRE_ARRIVAL_POLL_STEPS,
+    PRE_ARRIVAL_WRITE_CELLS,
     PRIMARY_SHOCK_COMPRESSION_RATIO,
     REMAP_FRONT_BUFFER_CELLS_1D,
     HandoffGeometryError,
@@ -26,11 +30,20 @@ from remap_handoff_1d import (
     handoff_radius_m,
     leading_primary_front_radius_m,
     physical_buffer_m,
+    pre_arrival_margin_m,
     primary_shock_arrival_time,
     primary_shock_at_probe,
     read_handoff_metadata,
     uses_remap_handoff,
 )
+
+
+def _expect_margin(dr=0.01, cfl=0.5):
+    return pre_arrival_margin_m(dr, max_cfl=cfl)
+
+
+def _expect_detect(r_stop=1.5, dr=0.01, cfl=0.5):
+    return r_stop - _expect_margin(dr, cfl)
 import remap_handoff_1d as handoff_mod
 
 
@@ -74,18 +87,39 @@ def _rec() -> RecommendedParams1D:
 
 
 class RemapHandoffGeometryTests(unittest.TestCase):
-    def test_buffer_is_ten_cells(self):
+    def test_buffer_alias_is_ten_cells(self):
         self.assertEqual(REMAP_FRONT_BUFFER_CELLS_1D, 10)
+        self.assertEqual(PRE_ARRIVAL_LOCATE_CELLS, 2)
+        self.assertEqual(PRE_ARRIVAL_WRITE_CELLS, 2)
+        self.assertEqual(PRE_ARRIVAL_POLL_STEPS, 12)
+        self.assertEqual(PRE_ARRIVAL_DETECT_INTERVAL_STEPS, 10)
 
-    def test_handoff_radius_is_remap_minus_ten_cells(self):
-        self.assertAlmostEqual(handoff_radius_m(1.5, 0.01), 1.4)
-        self.assertAlmostEqual(physical_buffer_m(0.01), 0.10)
+    def test_handoff_radius_is_stop_minus_pre_arrival_margin(self):
+        margin = _expect_margin(0.01, 0.5)
+        detect = _expect_detect(1.5, 0.01, 0.5)
+        self.assertAlmostEqual(margin, 0.15)
+        self.assertAlmostEqual(handoff_radius_m(1.5, 0.01), detect)
+        self.assertAlmostEqual(physical_buffer_m(0.01), margin)
+        self.assertLess(handoff_radius_m(1.5, 0.01), 1.5)
 
     def test_remap_radius_itself_is_not_reduced(self):
-        plan = handoff_plan(1.5, 0.01)
+        plan = handoff_plan(1.5, 0.01, configured_domain_radius_m=1.5)
+        detect = _expect_detect(1.5, 0.01, 0.5)
         self.assertAlmostEqual(plan["remap_radius_m"], 1.5)
-        self.assertAlmostEqual(plan["handoff_radius_m"], 1.4)
+        self.assertAlmostEqual(plan["configured_domain_radius_m"], 1.5)
+        self.assertAlmostEqual(plan["requested_stop_radius_m"], 1.5)
+        self.assertAlmostEqual(plan["handoff_radius_m"], detect)
         self.assertLess(plan["handoff_radius_m"], plan["remap_radius_m"])
+        self.assertAlmostEqual(plan["pre_arrival_margin_m"], _expect_margin(0.01, 0.5))
+
+    def test_smaller_stop_does_not_shrink_transfer_extent(self):
+        plan = handoff_plan(0.8, 0.01, configured_domain_radius_m=1.5)
+        self.assertAlmostEqual(plan["configured_domain_radius_m"], 1.5)
+        self.assertAlmostEqual(plan["remap_radius_m"], 1.5)
+        self.assertAlmostEqual(plan["requested_stop_radius_m"], 0.8)
+        self.assertAlmostEqual(
+            plan["handoff_radius_m"], 0.8 - _expect_margin(0.01, 0.5)
+        )
 
     def test_no_8kpa_in_handoff_module_or_plan(self):
         source = inspect.getsource(handoff_mod)
@@ -173,14 +207,16 @@ class RemapHandoffGeneratorTests(unittest.TestCase):
         self.assertIsNotNone(record)
         self.assertTrue(record.remap_for_2d)
         self.assertAlmostEqual(record.remap_radius_m, 1.5)
+        self.assertAlmostEqual(record.configured_domain_radius_m, 1.5)
         self.assertAlmostEqual(record.dr_1d_m, 0.01)
         self.assertEqual(record.remap_front_buffer_cells, 10)
-        self.assertAlmostEqual(record.handoff_radius_m, 1.4)
-        self.assertAlmostEqual(record.requested_stop_radius_m, 1.4)
+        detect = _expect_detect(1.5, 0.01, 0.5)
+        self.assertAlmostEqual(record.handoff_radius_m, detect)
+        self.assertAlmostEqual(record.requested_stop_radius_m, 1.5)
         self.assertEqual(record.criterion, HANDOFF_CRITERION)
         self.assertNotIn("8000", record.criterion)
         with open(os.path.join(case_dir, ".watchdog_target_radius"), encoding="utf-8") as handle:
-            self.assertAlmostEqual(float(handle.read().strip()), 1.4)
+            self.assertAlmostEqual(float(handle.read().strip()), detect)
         with open(os.path.join(case_dir, "system", "blockMeshDict"), encoding="utf-8") as handle:
             mesh = handle.read()
         # User radius 1.5 m / 0.01 m, no 1.1x padding on remap precursors.
@@ -190,23 +226,27 @@ class RemapHandoffGeneratorTests(unittest.TestCase):
         meta = read_handoff_metadata(case_dir)
         self.assertIsNotNone(meta)
         self.assertAlmostEqual(meta["remap_radius_m"], 1.5)
+        self.assertAlmostEqual(meta["configured_domain_radius_m"], 1.5)
         self.assertAlmostEqual(meta["dr_1d_m"], 0.01)
         self.assertEqual(meta["remap_front_buffer_cells"], 10)
-        self.assertAlmostEqual(meta["handoff_radius_m"], 1.4)
+        detect = _expect_detect(1.5, 0.01, 0.5)
+        self.assertAlmostEqual(meta["handoff_radius_m"], detect)
 
     def test_non_remap_terminate_still_stops_at_domain_or_stop_radius(self):
         root = tempfile.mkdtemp(prefix="ggui_plain_1d_")
         gen = Generator1D(root)
         domain_dir = gen.generate("plain_domain", _inputs(remap_for_2d=False), _rec())
         record = read_completion_record(domain_dir)
+        detect = _expect_detect(1.5, 0.01, 0.5)
         self.assertFalse(record.remap_for_2d)
         self.assertAlmostEqual(record.requested_stop_radius_m, 1.5)
-        self.assertIsNone(record.handoff_radius_m)
-        self.assertEqual(record.criterion, ARRIVAL_CRITERION)
+        self.assertAlmostEqual(record.configured_domain_radius_m, 1.5)
+        self.assertAlmostEqual(record.handoff_radius_m, detect)
+        self.assertEqual(record.criterion, HANDOFF_CRITERION)
         self.assertAlmostEqual(Generator1D.source_domain_radius_m(_inputs(remap_for_2d=False)), 1.65)
         self.assertAlmostEqual(Generator1D.source_domain_radius_m(_inputs(remap_for_2d=True)), 1.5)
         with open(os.path.join(domain_dir, ".watchdog_target_radius"), encoding="utf-8") as handle:
-            self.assertAlmostEqual(float(handle.read().strip()), 1.5)
+            self.assertAlmostEqual(float(handle.read().strip()), detect)
         inner_dir = gen.generate(
             "plain_inner",
             _inputs(remap_for_2d=False, stop_radius_m=0.5),
@@ -214,7 +254,20 @@ class RemapHandoffGeneratorTests(unittest.TestCase):
         )
         inner = read_completion_record(inner_dir)
         self.assertAlmostEqual(inner.requested_stop_radius_m, 0.5)
-        self.assertIsNone(inner.handoff_radius_m)
+        self.assertAlmostEqual(inner.configured_domain_radius_m, 1.5)
+        self.assertAlmostEqual(inner.handoff_radius_m, 0.5 - _expect_margin(0.01, 0.5))
+
+    def test_standalone_outlet_pad_keeps_small_domains_and_caps_large(self):
+        small = _inputs(remap_for_2d=False, radius=1.5, cell_size=0.01)
+        large = _inputs(remap_for_2d=False, radius=20.0, cell_size=0.005)
+        self.assertAlmostEqual(Generator1D.standalone_outlet_pad_m(1.5, 0.01), 0.15)
+        self.assertAlmostEqual(Generator1D.source_domain_radius_m(small), 1.65)
+        self.assertAlmostEqual(Generator1D.standalone_outlet_pad_m(20.0, 0.005), 0.10)
+        self.assertAlmostEqual(Generator1D.source_domain_radius_m(large), 20.10)
+        self.assertAlmostEqual(
+            Generator1D.source_domain_radius_m(_inputs(remap_for_2d=True, radius=20.0)),
+            20.0,
+        )
 
     def test_remap_reflect_does_not_move_watchdog(self):
         self.assertFalse(

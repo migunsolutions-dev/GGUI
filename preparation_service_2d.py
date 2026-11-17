@@ -5,9 +5,9 @@ orchestrates workers and applies results on the GUI thread.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import shutil
-from dataclasses import dataclass, field
 from typing import Any, Callable, List, Optional
 
 from case_loader_2d import inspect_imported_axisymmetric_case
@@ -26,14 +26,7 @@ class PreparationCancelled(Exception):
     """Raised when a cancel token is observed during long preparation work."""
 
 
-@dataclass
-class PreparationResult:
-    ok: bool
-    cancelled: bool = False
-    failed_step: str = ""
-    error: str = ""
-    step_results: List[WslRunResult] = field(default_factory=list)
-    payload: Any = None
+from preparation_result import PreparationResult
 
 
 def _check_cancel(token: Optional[WslCancelToken]) -> None:
@@ -120,6 +113,71 @@ def run_initialization_wsl(
     return result
 
 
+def _measure_seeded_jwl(
+    case_dir: str,
+    inputs: CaseInputs2D,
+    *,
+    openfoam_bashrc: str,
+    cancel_token: Optional[WslCancelToken],
+    progress: Callable[[str], None],
+) -> None:
+    """Read the refined mesh. The base-mesh estimate is stored beside it."""
+    from models import is_ideal_gas_source
+    from axisymmetric_2d import (
+        DIRECT_SOURCE,
+        DYNAMIC_MESH,
+        align_axisymmetric_domain,
+        direct_selected_volume_m3,
+    )
+    from charge_seed_plan import build_charge_seed_plan
+    from partial_cell_2d import partial_cell_supported
+
+    if getattr(inputs, "initialization_source", "") != DIRECT_SOURCE:
+        return
+    if is_ideal_gas_source(getattr(inputs, "source_model", None)):
+        return
+    if partial_cell_supported(inputs) or inputs.mesh_mode != DYNAMIC_MESH:
+        return
+    if int(build_charge_seed_plan(inputs).level_effective) <= 0:
+        return
+    progress("Measuring initialized charge")
+    _check_cancel(cancel_token)
+    measured_run = run_wsl_command(
+        case_dir,
+        "postProcess -func writeCellVolumes",
+        openfoam_bashrc=openfoam_bashrc,
+        cancel_token=cancel_token,
+    )
+    if not measured_run.ok:
+        return
+    from charge_mass_2d import measure_jwl_charge, record_measured_charge
+    from physical_charge_geometry import physical_charge_geometry
+
+    domain = align_axisymmetric_domain(inputs.radius, inputs.height, inputs.cell_size)
+    charge = physical_charge_geometry(inputs)
+    radius = charge.radius_m if charge.shape == "Sphere" else charge.cylinder_radius_m
+    count, volume = direct_selected_volume_m3(
+        domain,
+        float(inputs.height_of_burst),
+        charge.shape,
+        radius,
+        length_m=float(getattr(charge, "length_m", 0.0) or 0.0),
+    )
+    try:
+        stats = measure_jwl_charge(
+            case_dir,
+            prescribed_density=float(inputs.rho_charge),
+            requested_mass=float(inputs.mass_kg),
+            base_mesh_mass=float(inputs.rho_charge) * float(volume),
+            base_mesh_cells=int(count),
+            cell_size=float(inputs.cell_size),
+            height_of_burst=float(inputs.height_of_burst),
+        )
+    except (OSError, RuntimeError, ValueError):
+        return
+    record_measured_charge(case_dir, stats)
+
+
 def mesh_ok_from_logs(case_dir: str) -> bool:
     for log_name in ("log.checkMesh", "log.initialize"):
         log_path = os.path.join(case_dir, log_name)
@@ -193,6 +251,19 @@ def prepare_native_2d_case(
                     "See log.initialize."
                 ),
                 payload={"case_dir": case_dir, "command": command},
+            )
+        from partial_cell_2d import apply_partial_cell_fields, partial_cell_supported
+
+        if partial_cell_supported(ctx.inputs):
+            progress("Writing partial-cell charge")
+            apply_partial_cell_fields(case_dir, ctx.inputs)
+        else:
+            _measure_seeded_jwl(
+                case_dir,
+                ctx.inputs,
+                openfoam_bashrc=ctx.openfoam_bashrc,
+                cancel_token=cancel_token,
+                progress=progress,
             )
 
         progress("Verifying mesh")

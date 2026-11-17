@@ -130,7 +130,8 @@ class ChargeAndMirrorGeometryTests(unittest.TestCase):
             sf = open(os.path.join(case, "system", "setFieldsDict"), encoding="utf-8").read()
             pp = open(os.path.join(case, "constant", "phaseProperties"), encoding="utf-8").read()
             self.assertIn("centre (0 0.5 0)", sf)
-            self.assertIn("useCOM yes", pp)
+            self.assertIn("useCOM no", pp)
+            self.assertIn("points ((0 0.5 0));", pp)
             geom = physical_charge_geometry(sphere)
             self.assertAlmostEqual(geom.radius_m, (3.0 * 1.0 / (4.0 * 3.141592653589793 * 1630.0)) ** (1.0 / 3.0), places=9)
 
@@ -154,7 +155,8 @@ class ChargeAndMirrorGeometryTests(unittest.TestCase):
             self.assertRegex(csf, r"p1 \(0 [0-9.eE+-]+ 0\)")
             self.assertRegex(csf, r"p2 \(0 [0-9.eE+-]+ 0\)")
             cpp = open(os.path.join(ccase, "constant", "phaseProperties"), encoding="utf-8").read()
-            self.assertIn("useCOM yes", cpp)
+            self.assertIn("useCOM no", cpp)
+            self.assertIn("points ((0 0.5 0));", cpp)
 
     def test_mirrored_scalar_continuity_at_r0(self):
         self.assertTrue(HAS_PV)

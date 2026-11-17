@@ -1,0 +1,179 @@
+{
+  "pressureBased": {
+    "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlActBase_20261003_143646_pressureBased",
+    "returncode": 0,
+    "wall_s": 20.788943100022152,
+    "watchdog": true,
+    "crashed": false,
+    "log": {
+      "min_deltaT_s": 1e-08,
+      "n_steps": 3258,
+      "solver_execution_s": 19.55,
+      "min_p_pa": 4686.69,
+      "warnings": 2207,
+      "fatal": false,
+      "ended": true
+    },
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "probe_radius_m": 0.2500003069230916,
+        "arrival_s": 3.51673e-05,
+        "peak_pa": 19980775.0,
+        "impulse_pas": 216.45003431490002,
+        "duration_s": 0.00014994077947019866,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.1997709234965541,
+        "secondary_peaks": 5
+      },
+      {
+        "radius_m": 0.5,
+        "probe_radius_m": 0.49999962579142,
+        "arrival_s": 0.000106524,
+        "peak_pa": 7476165.0,
+        "impulse_pas": 195.66488225350002,
+        "duration_s": 4.852773581668912e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.2540208378237616,
+        "secondary_peaks": 15
+      },
+      {
+        "radius_m": 0.75,
+        "probe_radius_m": 0.7499998710733222,
+        "arrival_s": 0.000216083,
+        "peak_pa": 3929285.0,
+        "impulse_pas": 192.8373619695,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.45994363517803966,
+        "secondary_peaks": 21
+      }
+    ],
+    "conserved": {
+      "time_s": 0.000371886,
+      "mass_kg": 5.677971942232796,
+      "energy_j": 9190924.389507635,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "linear": {
+    "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlActBase_20261003_143646_linear",
+    "returncode": 0,
+    "wall_s": 22.16484700003639,
+    "watchdog": true,
+    "crashed": false,
+    "log": {
+      "min_deltaT_s": 1e-08,
+      "n_steps": 3384,
+      "solver_execution_s": 20.75,
+      "min_p_pa": 5005.51,
+      "warnings": 2207,
+      "fatal": false,
+      "ended": true
+    },
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "probe_radius_m": 0.2500003069230916,
+        "arrival_s": 3.50196e-05,
+        "peak_pa": 21590475.0,
+        "impulse_pas": 220.85851681849996,
+        "duration_s": 0.0001501014174672489,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.16415333163486073,
+        "secondary_peaks": 7
+      },
+      {
+        "radius_m": 0.5,
+        "probe_radius_m": 0.49999962579142,
+        "arrival_s": 0.000106343,
+        "peak_pa": 7304615.0,
+        "impulse_pas": 197.59758490350004,
+        "duration_s": 4.865891370558376e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.2710873720688842,
+        "secondary_peaks": 14
+      },
+      {
+        "radius_m": 0.75,
+        "probe_radius_m": 0.7499998710733222,
+        "arrival_s": 0.000215456,
+        "peak_pa": 4789345.0,
+        "impulse_pas": 196.33089872249997,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.8561590081562023,
+        "secondary_peaks": 18
+      }
+    ],
+    "conserved": {
+      "time_s": 0.000373028,
+      "mass_kg": 5.544184521480153,
+      "energy_j": 8995928.460836709,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "programmed": {
+    "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\JwlActBase_20261003_143646_programmed",
+    "returncode": 0,
+    "wall_s": 22.5967313000001,
+    "watchdog": true,
+    "crashed": false,
+    "log": {
+      "min_deltaT_s": 1e-08,
+      "n_steps": 3365,
+      "solver_execution_s": 21.28,
+      "min_p_pa": 4919.53,
+      "warnings": 2207,
+      "fatal": false,
+      "ended": true
+    },
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "probe_radius_m": 0.2500003069230916,
+        "arrival_s": 3.50691e-05,
+        "peak_pa": 19831875.0,
+        "impulse_pas": 220.71538250564998,
+        "duration_s": 0.00015110503978494626,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.12580840643347474,
+        "secondary_peaks": 6
+      },
+      {
+        "radius_m": 0.5,
+        "probe_radius_m": 0.49999962579142,
+        "arrival_s": 0.000106711,
+        "peak_pa": 8283805.0,
+        "impulse_pas": 197.14295869699995,
+        "duration_s": 4.9163112078627456e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.38214992441711076,
+        "secondary_peaks": 16
+      },
+      {
+        "radius_m": 0.75,
+        "probe_radius_m": 0.7499998710733222,
+        "arrival_s": 0.000215927,
+        "peak_pa": 3804575.0,
+        "impulse_pas": 193.76773386600001,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.2312440837857299,
+        "secondary_peaks": 23
+      }
+    ],
+    "conserved": {
+      "time_s": 0.000370842,
+      "mass_kg": 5.721541934006209,
+      "energy_j": 9334589.150974259,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  }
+}

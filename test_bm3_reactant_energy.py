@@ -134,7 +134,11 @@ class Production2DJWLDictionaryTests(unittest.TestCase):
             with open(os.path.join(source, "constant", "phaseProperties"), "w", encoding="utf-8") as handle:
                 handle.write("type basic;\nthermoType { equationOfState idealGas; }\n")
             with open(os.path.join(source, "ggui_1d_run_completion.json"), "w", encoding="utf-8") as handle:
-                handle.write('{"source_model": "IG_ISOTHERMAL_BURST"}\n')
+                handle.write(
+                    '{"source_model": "IG_ISOTHERMAL_BURST", "configured_domain_radius_m": 0.5}\n'
+                )
+            with open(os.path.join(source, "case_1d.json"), "w", encoding="utf-8") as handle:
+                handle.write('{"radius": 0.5}\n')
             case = self._generate(
                 td,
                 "ig",

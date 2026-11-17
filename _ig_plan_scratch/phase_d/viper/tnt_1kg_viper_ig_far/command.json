@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "C:\\Program Files\\viperblast_1.31\\viperblast.exe",
+    "nogui",
+    "file=C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_far\\model.vip",
+    "json=C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_far\\mods.json",
+    "1d"
+  ],
+  "cwd": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_far"
+}

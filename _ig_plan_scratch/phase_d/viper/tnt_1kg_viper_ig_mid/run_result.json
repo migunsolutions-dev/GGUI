@@ -1,0 +1,37 @@
+{
+  "argv": [
+    "C:\\Program Files\\viperblast_1.31\\viperblast.exe",
+    "nogui",
+    "file=C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\model.vip",
+    "json=C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\mods.json",
+    "1d"
+  ],
+  "cwd": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid",
+  "returncode": 0,
+  "wall_s": 19.250795600004494,
+  "files": [
+    "command.json",
+    "gauge_list.txt",
+    "gauge_list_3d_actual.txt",
+    "model.vip",
+    "mods.json",
+    "remap1d.vip",
+    "scenarioslist_readfromfile.txt",
+    "status_echo.txt",
+    "stderr.txt",
+    "stdout.txt",
+    "viper1d_th_impulse.txt",
+    "viper1d_th_overpressure.txt",
+    "viper2d_0.vtk",
+    "viper_RunSummary.txt",
+    "vprt.txt"
+  ],
+  "vprt_exists": true,
+  "vprt_bytes": 4658671,
+  "th_1d_p": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\viper1d_th_overpressure.txt",
+  "th_1d_i": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\viper1d_th_impulse.txt",
+  "th_2d_p": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\viper2d_th_overpressure.txt",
+  "th_2d_i": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_mid\\viper2d_th_impulse.txt",
+  "th_1d_p_empty": false,
+  "th_2d_p_empty": true
+}

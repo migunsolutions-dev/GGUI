@@ -68,26 +68,12 @@ def verified_remap_source(source_case, source_time):
 
 
 def read_handoff_radius(source_case):
-    """Absent legacy metadata uses full extent; present metadata must be valid."""
-    import json
-    import math
-    path = os.path.join(source_case, "ggui_remap_handoff.json")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            metadata = json.load(handle)
-    except FileNotFoundError:
-        return 0.0
-    except (OSError, ValueError) as exc:
-        raise ValueError("Cannot read remap handoff radius metadata: %s" % path) from exc
-    if not isinstance(metadata, dict):
-        raise ValueError("Remap handoff metadata must be an object.")
-    raw = metadata.get("remap_radius_m")
-    if isinstance(raw, bool):
-        raise ValueError("Remap handoff radius must be a positive finite length.")
-    try:
-        radius = float(raw)
-    except (ValueError, TypeError) as exc:
-        raise ValueError("Remap handoff radius is missing or invalid.") from exc
-    if not math.isfinite(radius) or radius <= 0:
-        raise ValueError("Remap handoff radius must be a positive finite length.")
-    return radius
+    """Source configured domain radius. Missing metadata is not a default."""
+    from remap_extent import configured_domain_radius_1d
+
+    extent = configured_domain_radius_1d(source_case)
+    if extent.ok and extent.radius_m:
+        return float(extent.radius_m)
+    raise ValueError(
+        extent.message or "Source configured domain radius is missing."
+    )

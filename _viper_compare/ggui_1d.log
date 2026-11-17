@@ -1,0 +1,5 @@
+21:07:36 Generating Case_1D_viperMatch_20260904_210736
+21:07:38 generated in 1.8s -> \\wsl.localhost\Ubuntu-20.04\home\naor\OpenFOAM\naor-9\run\Work\Case_1D_viperMatch_20260904_210736
+21:07:38 Starting blastFoam 1D Allrun (/home/naor/OpenFOAM/naor-9/run/Work/Case_1D_viperMatch_20260904_210736)
+21:07:38 cd /home/naor/OpenFOAM/naor-9/run/Work/Case_1D_viperMatch_20260904_210736 && set -o pipefail; sed -i 's/\r$//' Allrun Allclean 2>/dev/null || true; chmod +x Allrun Allclean 2>/dev/null || true; bash ./Allrun
+21:07:52 Allrun rc=0 wall=13.9s

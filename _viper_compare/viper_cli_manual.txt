@@ -1,0 +1,7 @@
+:"start /wait C:\\Viper\\viperblast.exe nogui file=C:\\ex\\e5.vip json=C:\\ex\\e5_mods.json 1d 2d 3d 
+---
+ and name of the Viper Blast executable nogui deactivates the GUI
+---
+assName:"language-powershell",children:"file=C:\\ex\\e5.vip\t\t
+---
+assName:"language-powershell",children:"json=C:\\ex\\e5_mods.json\t

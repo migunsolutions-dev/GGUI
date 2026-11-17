@@ -21,6 +21,19 @@ from tab_2d import Tab2D
 from tab_time_history import TabTimeHistory
 from tab_validation import TabValidation
 from validation.current_run import RunSnapshot, SOURCE_CURRENT
+from validation.session_runs import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_INTERRUPTED,
+    STATUS_RUNNING,
+    SessionRun,
+    archive_results,
+    find_run,
+    new_run_id,
+    next_sequence,
+    retarget,
+    write_run_metadata,
+)
 from dialogs import OutputFileOptionsDialog
 from time_history_dialog import TimeHistoryLocationsDialog
 from output_options import OutputFileOptions, output_file_options_from_dict
@@ -339,7 +352,8 @@ class SegmentedStatusBar(QFrame):
         """Return metrics + Ready to the window-bottom status bar."""
         outer = self.layout()
         outer.addWidget(self._metrics_scroll, stretch=1)
-        outer.addWidget(self.lbl_status, stretch=0)
+        self.lbl_status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        outer.addWidget(self.lbl_status, stretch=1)
         self._metrics_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.show()
 
@@ -466,6 +480,10 @@ class SegmentedStatusBar(QFrame):
 
     def set_status(self, text, color="white"):
         self.lbl_status.setText(text)
+        self.lbl_status.setToolTip(text)
+        self.lbl_status.setWordWrap(False)
+        self.lbl_status.setMinimumWidth(min(self.lbl_status.fontMetrics().horizontalAdvance(text) + 16, 640))
+        self.lbl_status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_status.setStyleSheet(self._STATUS_STYLE_TMPL.format(color=color))
 
     def set_progress(self, value):
@@ -507,6 +525,7 @@ class BlastFoamApp(QMainWindow):
         self._pending_exact_end_after_prep = False
         self._run_user_interrupted = False
         self._ui_review = None  # attached only by ui_preview / tests
+        self._session_runs = []
         self.active_case_dir_1d = None
         self.active_case_initialized_1d = False
         self.active_case_dir_3d = None
@@ -3032,6 +3051,121 @@ class BlastFoamApp(QMainWindow):
         """Run 3D solver until stop or end time."""
         self.run_3d_process()
     
+    def _validation_metadata(self, mode: str) -> dict:
+        dim = {"1D": "1d", "2D": "2d", "3D": "3d"}.get(str(mode), str(mode).strip().lower())
+        meta = {"dimension": dim}
+        try:
+            if dim == "1d":
+                inputs = self.tab_1d.get_case_inputs()
+                meta.update(
+                    mass_kg=float(inputs.mass_kg),
+                    material_name=str(getattr(inputs, "material_name", "") or ""),
+                    p_atm=float(inputs.p_atm),
+                    domain_radius=float(inputs.radius),
+                    cell_size=float(inputs.cell_size),
+                    end_time_s=float(inputs.end_time_s),
+                    source_model=str(getattr(inputs, "source_model", "") or ""),
+                    charge_center=(0.0, 0.0, 0.0),
+                )
+            elif dim == "2d":
+                inputs = self.tab_2d.get_case_inputs()
+                meta.update(
+                    mass_kg=None if inputs.mass_kg is None else float(inputs.mass_kg),
+                    material_name=str(inputs.material_name or ""),
+                    p_atm=float(inputs.p_atm),
+                    hob_m=float(inputs.height_of_burst),
+                    charge_center=(0.0, float(inputs.height_of_burst), 0.0),
+                    domain_radius=float(inputs.radius),
+                    domain_height=float(inputs.height),
+                    cell_size=None if inputs.cell_size is None else float(inputs.cell_size),
+                    end_time_s=float(inputs.end_time_s),
+                    initialization_source=str(inputs.initialization_source or ""),
+                    source_model=str(getattr(inputs, "source_model", "") or ""),
+                )
+            elif dim == "3d":
+                inputs = self.tab_3d.get_case_inputs()
+                center = tuple(float(v) for v in inputs.charge_center)
+                meta.update(
+                    mass_kg=None if getattr(inputs, "mass_kg", None) is None else float(inputs.mass_kg),
+                    material_name=str(getattr(inputs, "material_name", "") or ""),
+                    p_atm=float(getattr(inputs, "p_atm", 101325.0) or 101325.0),
+                    charge_center=center,
+                    end_time_s=float(getattr(inputs, "end_time_s", 0.0) or 0.0),
+                    source_model=str(getattr(inputs, "eos_model", "") or ""),
+                )
+        except Exception:
+            pass
+        return meta
+
+    def _note_validation_run(self, case_dir: str, mode: str, intent) -> None:
+        """Keep every solve in this session. Resume updates the same entry."""
+        case_dir = os.path.normpath(case_dir or "")
+        if not case_dir:
+            return
+        runs = list(getattr(self, "_session_runs", []) or [])
+        existing = find_run(runs, case_dir)
+        if existing is not None and intent == ExecutionIntent.RESUME:
+            updated = replace(existing, status=STATUS_RUNNING)
+            self._session_runs = [
+                updated if run.run_id == existing.run_id else run for run in runs
+            ]
+            try:
+                write_run_metadata(case_dir, updated)
+            except OSError:
+                pass
+            return
+        if existing is not None and intent != ExecutionIntent.RESUME:
+            archived = archive_results(existing.case_dir)
+            if archived:
+                moved = retarget(existing, archived)
+                runs = [moved if run.run_id == existing.run_id else run for run in runs]
+                try:
+                    write_run_metadata(archived, moved)
+                except OSError:
+                    pass
+        meta = self._validation_metadata(mode)
+        dim = str(meta.get("dimension") or "1d")
+        center = meta.get("charge_center") or (0.0, 0.0, 0.0)
+        run = SessionRun(
+            run_id=new_run_id(),
+            sequence=next_sequence(runs, dim),
+            dimension=dim,
+            case_dir=case_dir,
+            origin_case_dir=case_dir,
+            status=STATUS_RUNNING,
+            mass_kg=meta.get("mass_kg"),
+            material_name=str(meta.get("material_name") or ""),
+            p_atm=float(meta.get("p_atm") or 101325.0),
+            hob_m=meta.get("hob_m"),
+            charge_center=tuple(center),
+            domain_radius=meta.get("domain_radius"),
+            domain_height=meta.get("domain_height"),
+            cell_size=meta.get("cell_size"),
+            end_time_s=meta.get("end_time_s"),
+            initialization_source=str(meta.get("initialization_source") or ""),
+            source_model=str(meta.get("source_model") or ""),
+        )
+        runs.append(run)
+        self._session_runs = runs
+        try:
+            write_run_metadata(case_dir, run)
+        except OSError:
+            pass
+
+    def _finish_validation_run(self, case_dir: str, status: str) -> None:
+        runs = list(getattr(self, "_session_runs", []) or [])
+        found = find_run(runs, case_dir or "")
+        if found is None:
+            return
+        updated = replace(found, status=status)
+        self._session_runs = [
+            updated if run.run_id == found.run_id else run for run in runs
+        ]
+        try:
+            write_run_metadata(updated.case_dir, updated)
+        except OSError:
+            pass
+
     def _start_solver(
         self,
         case_dir,
@@ -3100,6 +3234,7 @@ class BlastFoamApp(QMainWindow):
         self._active_run_intent = intent
         self._active_result_storage_policy = policy
         self._run_user_interrupted = False
+        self._note_validation_run(case_dir, mode, intent)
         self.tab_time_history.begin_run(
             mode, case_dir, keep_existing=intent == ExecutionIntent.RESUME
         )
@@ -3245,16 +3380,23 @@ class BlastFoamApp(QMainWindow):
                 inputs_3d = tab_3d.get_case_inputs()
             except Exception:
                 inputs_3d = None
+        initialization_source_2d = ""
         if inputs_2d is not None:
-            mapping = getattr(inputs_2d, "mapping", None)
-            if mapping is not None:
-                mapping_source_2d = str(getattr(mapping, "case_path", "") or "") or None
-                specific = str(getattr(mapping, "specific_time", "") or "").strip()
-                time_mode = str(getattr(mapping, "time_mode", "") or "").strip()
-                mapping_time_2d = specific or time_mode or None
-                mapped = getattr(mapping, "mapped_radius", None)
-                if mapped is not None:
-                    mapped_radius = float(mapped)
+            initialization_source_2d = str(
+                getattr(inputs_2d, "initialization_source", "") or ""
+            )
+            # A direct-charge setup still keeps the last 1D path on the mapping
+            # object. That path is not a remap source for this run.
+            if initialization_source_2d != "Direct Charge":
+                mapping = getattr(inputs_2d, "mapping", None)
+                if mapping is not None:
+                    mapping_source_2d = str(getattr(mapping, "case_path", "") or "") or None
+                    specific = str(getattr(mapping, "specific_time", "") or "").strip()
+                    time_mode = str(getattr(mapping, "time_mode", "") or "").strip()
+                    mapping_time_2d = specific or time_mode or None
+                    mapped = getattr(mapping, "mapped_radius", None)
+                    if mapped is not None:
+                        mapped_radius = float(mapped)
             hob_m = float(inputs_2d.height_of_burst)
         if inputs_3d is not None:
             remap_3d_source = str(getattr(inputs_3d, "remap_case_path", "") or "") or None
@@ -3323,6 +3465,7 @@ class BlastFoamApp(QMainWindow):
             mapping_source_2d=mapping_source_2d,
             mapping_time_2d=mapping_time_2d,
             mapped_radius=mapped_radius,
+            initialization_source_2d=initialization_source_2d,
             remap_3d_source=remap_3d_source,
             remap_3d_source_type=remap_3d_source_type,
             prepare_3d_transfer=prepare_3d_transfer,
@@ -3336,6 +3479,7 @@ class BlastFoamApp(QMainWindow):
                 else None
             ),
             charge_center_3d=charge_center_3d,
+            session_runs=tuple(getattr(self, "_session_runs", ()) or ()),
         )
 
     def _on_main_tab_changed(self, index: int) -> None:
@@ -3487,14 +3631,35 @@ class BlastFoamApp(QMainWindow):
                         self.tab_2d.set_import_mode(ImportMode2D.IMPORTED_2D_READY)
                     self.tab_2d.set_simulation_state(SimulationState2D.INTERRUPTED)
             else:
-                self.status_bar.set_status("Stopped/Failed", "#e74c3c")
+                from completion_1d import load_wave_stop, missed_radius_stop_status
+
+                stop_record, _stop_kind = (
+                    load_wave_stop(finished_case_dir) if finished_case_dir else (None, "")
+                )
+                missed = missed_radius_stop_status(stop_record)
+                if missed:
+                    self.status_bar.set_status(missed, "#e67e22")
+                else:
+                    self.status_bar.set_status("Stopped/Failed", "#e74c3c")
                 if finished_mode == "2D":
                     self.tab_2d.stop_live_follow_keep_time()
                     if getattr(self.tab_2d, "is_imported_mode", False):
                         self.tab_2d.set_import_mode(ImportMode2D.IMPORTED_2D_FAILED)
                     self.tab_2d.set_simulation_state(SimulationState2D.FAILED)
+                    if missed:
+                        self.tab_2d.lbl_state.setText(
+                            "State: Failed — " + missed
+                        )
+                        self.tab_2d.lbl_state.setToolTip(missed)
         if finished_mode == "1D":
             self._sync_1d_run_button()
+        if success and not user_interrupted:
+            run_status = STATUS_COMPLETED
+        elif user_interrupted:
+            run_status = STATUS_INTERRUPTED
+        else:
+            run_status = STATUS_FAILED
+        self._finish_validation_run(finished_case_dir, run_status)
         self._refresh_validation()
 
     def _on_3d_initial_dt_changed(self, dt_val):

@@ -50,6 +50,12 @@ STOP_REASON_USER_STOPPED = "user_stopped"
 STOP_REASON_USER_INTERRUPT = STOP_REASON_USER_STOPPED
 STOP_REASON_SOLVER_ERROR = "solver_error"
 
+# Shown when Terminate mode hits End Time before the wave reaches the outer probe.
+# This is a missed stop criterion after a clean solver exit, not a solver crash.
+END_TIME_BEFORE_WAVE_STATUS = (
+    "End Time reached; radius stop was not met."
+)
+
 COMPLETION_FILENAME = "ggui_1d_run_completion.json"
 COMPLETION_FILENAME_2D = "ggui_2d_wave_stop.json"
 ARRIVAL_OVERPRESSURE_PA = 8000.0
@@ -83,7 +89,10 @@ class CompletionRecord:
     stop_reason: str = ""
     return_code: Optional[int] = None
     remap_for_2d: bool = False
+    watchdog_write_requested: bool = False
+    watchdog_forced_stop: bool = False
     remap_radius_m: Optional[float] = None
+    configured_domain_radius_m: Optional[float] = None
     dr_1d_m: Optional[float] = None
     remap_front_buffer_cells: Optional[int] = None
     handoff_radius_m: Optional[float] = None
@@ -175,6 +184,20 @@ def read_2d_wave_stop(case_dir: str) -> Optional[CompletionRecord]:
     return _read_completion_file(completion_path_2d(case_dir))
 
 
+def missed_radius_stop_status(record: Optional[CompletionRecord]) -> str:
+    """Status text when a clean run missed the outer-radius stop.
+
+    Returns an empty string when the generic failure status should be used.
+    """
+    if record is None:
+        return ""
+    if str(record.stop_reason or "") != STOP_REASON_END_TIME_WITHOUT_ARRIVAL:
+        return ""
+    if record.return_code not in (None, 0):
+        return ""
+    return END_TIME_BEFORE_WAVE_STATUS
+
+
 def load_wave_stop(case_dir: str) -> Tuple[Optional[CompletionRecord], str]:
     """Return the active stop record and which file it came from ('2d', '1d', or '')."""
     if os.path.isfile(completion_path_2d(case_dir)):
@@ -235,7 +258,10 @@ def _read_completion_file(path: str) -> Optional[CompletionRecord]:
             stop_reason=str(data.get("stop_reason") or ""),
             return_code=None if data.get("return_code") is None else int(data["return_code"]),
             remap_for_2d=bool(data.get("remap_for_2d")),
+            watchdog_write_requested=data.get("watchdog_write_requested") is True,
+            watchdog_forced_stop=data.get("watchdog_forced_stop") is True,
             remap_radius_m=_opt_float(data.get("remap_radius_m")),
+            configured_domain_radius_m=_opt_float(data.get("configured_domain_radius_m")),
             dr_1d_m=_opt_float(data.get("dr_1d_m")),
             remap_front_buffer_cells=_opt_int(data.get("remap_front_buffer_cells")),
             handoff_radius_m=_opt_float(data.get("handoff_radius_m")),
@@ -258,6 +284,7 @@ def initial_completion_record(
     end_time_s: Optional[float] = None,
     remap_for_2d: bool = False,
     remap_radius_m: Optional[float] = None,
+    configured_domain_radius_m: Optional[float] = None,
     dr_1d_m: Optional[float] = None,
     remap_front_buffer_cells: Optional[int] = None,
     handoff_radius_m: Optional[float] = None,
@@ -294,6 +321,7 @@ def initial_completion_record(
         return_code=None,
         remap_for_2d=remap,
         remap_radius_m=_opt_float(remap_radius_m),
+        configured_domain_radius_m=_opt_float(configured_domain_radius_m),
         dr_1d_m=_opt_float(dr_1d_m),
         remap_front_buffer_cells=_opt_int(remap_front_buffer_cells),
         handoff_radius_m=_opt_float(handoff_radius_m),
@@ -341,6 +369,7 @@ def reset_completion_for_new_run(case_dir: str) -> CompletionRecord:
             end_time_s=existing.end_time_s,
             remap_for_2d=existing.remap_for_2d,
             remap_radius_m=existing.remap_radius_m,
+            configured_domain_radius_m=existing.configured_domain_radius_m,
             dr_1d_m=existing.dr_1d_m,
             remap_front_buffer_cells=existing.remap_front_buffer_cells,
             handoff_radius_m=existing.handoff_radius_m,
@@ -485,7 +514,11 @@ def detect_arrival_in_case(
         updated.wave_radius_reached
         and is_finite_number(updated.detected_arrival_time_s)
     )
-    radius = updated.requested_stop_radius_m
+    radius = (
+        updated.handoff_radius_m
+        if is_finite_number(updated.handoff_radius_m)
+        else updated.requested_stop_radius_m
+    )
     if not is_finite_number(radius) or float(radius) <= 0.0:
         return updated
     resolved = resolve_arrival_probe(case_dir, float(radius))
@@ -501,7 +534,7 @@ def detect_arrival_in_case(
         return updated
     _locs, times, cols = parse_probe_history(path)
     _t, pressures = series_for_index(times, cols, index)
-    if updated.remap_for_2d:
+    if updated.handoff_radius_m is not None or updated.remap_for_2d:
         from remap_handoff_1d import primary_shock_arrival_time
 
         arrived_at = primary_shock_arrival_time(_t, pressures, updated.p_atm)
@@ -572,10 +605,14 @@ def finalize_completion_record(
         persist(case_dir, record)
         return record
     if is_terminate_mode(record):
-        if record.wave_radius_reached:
-            record.stop_reason = STOP_REASON_WAVE_RADIUS_REACHED
-        elif reached_end_time:
+        if reached_end_time:
             record.stop_reason = STOP_REASON_END_TIME_WITHOUT_ARRIVAL
+        elif record.remap_for_2d and (
+            not record.watchdog_write_requested or record.watchdog_forced_stop or return_code != 0
+        ):
+            record.stop_reason = STOP_REASON_NO_ARRIVAL
+        elif record.wave_radius_reached:
+            record.stop_reason = STOP_REASON_WAVE_RADIUS_REACHED
         else:
             record.stop_reason = STOP_REASON_NO_ARRIVAL
     else:
@@ -593,6 +630,9 @@ def wave_radius_stop_is_success(record: CompletionRecord) -> bool:
         and record.wave_radius_reached
         and record.stop_reason == STOP_REASON_WAVE_RADIUS_REACHED
         and is_finite_number(record.detected_arrival_time_s)
+        and (not record.remap_for_2d or (
+            record.watchdog_write_requested and not record.watchdog_forced_stop and record.return_code == 0
+        ))
     )
 
 

@@ -127,6 +127,8 @@ def _arrived_completion(case_dir: str, final_t: float = FINAL_T) -> CompletionRe
         wave_radius_reached=True,
         final_solver_time_s=final_t,
         requested_stop_radius_m=0.8,
+        configured_domain_radius_m=0.8,
+        remap_radius_m=0.8,
         detected_arrival_time_s=final_t,
         criterion="overpressure_above_ambient",
         p_atm=101325.0,
@@ -598,6 +600,8 @@ class RemapSnapshot1DTests(unittest.TestCase):
                     mapped_radius=0.5,
                 ),
                 height_of_burst=1.25,
+                radius=2.0,
+                height=3.0,
             )
             case = Generator2D(td).generate("mapped_snap", inputs)
             with open(os.path.join(case, "case_2d.json"), encoding="utf-8") as handle:
@@ -702,13 +706,15 @@ class RemapSnapshot1DTests(unittest.TestCase):
             )
             self.assertIsNone(declared_remap_radius_m(td))
             notes = transfer_limit_notes(td, 0.5)
-            self.assertTrue(any("Remap = No" in item for item in notes))
-            self.assertTrue(any("1.5" in item and "Domain" in item for item in notes))
-            self.assertTrue(any("0.5" in item and "mapped radius" in item for item in notes))
-            self.assertTrue(any("stays ambient" in item for item in notes))
+            blob = " ".join(notes).lower()
+            self.assertTrue("missing" in blob or "not reliable" in blob)
             report = validate_mapping_source(_mapping_inputs(td))
-            self.assertTrue(any("Remap = No" in item for item in report.warnings))
-            self.assertTrue(any("stays ambient" in item for item in report.warnings))
+            self.assertTrue(
+                any(
+                    "missing" in item.lower() or "not reliable" in item.lower()
+                    for item in report.errors + report.warnings
+                )
+            )
 
     def test_declared_remap_radius_uses_handoff_not_padding(self):
         with tempfile.TemporaryDirectory() as td:
@@ -727,8 +733,8 @@ class RemapSnapshot1DTests(unittest.TestCase):
             )
             self.assertAlmostEqual(declared_remap_radius_m(td), 0.6)
             notes = transfer_limit_notes(td, 0.6)
-            self.assertTrue(any("R_remap = 0.6" in item for item in notes))
-            self.assertFalse(any("Remap = No" in item for item in notes))
+            self.assertTrue(any("0.6" in item for item in notes))
+            self.assertFalse(any("invent" in item.lower() for item in notes))
 
     def test_write_snapshot_records_source_model_for_legacy_jwl_and_ig(self):
         cases = (

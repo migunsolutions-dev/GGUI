@@ -57,8 +57,10 @@ class ParallelInterruptReconstructTests(unittest.TestCase):
                 code = runner._final_reconstruct_latest(allow_after_stop=True)
             self.assertEqual(code, 0)
             joined = " ".join(popen.call_args.args[0])
-            self.assertIn("reconstructParMesh -latestTime", joined)
-            self.assertIn("reconstructPar -latestTime", joined)
+            self.assertIn("reconstructParMesh -time", joined)
+            self.assertIn("reconstructPar -time", joined)
+            self.assertIn("writeCellCentres", joined)
+            self.assertNotIn("reconstructPar -latestTime", joined)
             self.assertNotIn("-newTimes", joined)
 
     def test_live_adaptive_reconstruct_pins_one_processor_time(self):
@@ -77,6 +79,19 @@ class ParallelInterruptReconstructTests(unittest.TestCase):
             self.assertIn("reconstructParMesh -time 0.00048", joined)
             self.assertIn("reconstructPar -time 0.00048", joined)
             self.assertNotIn("-latestTime", joined)
+
+    def test_3d_allrun_reconstructs_each_amr_time_and_keeps_processors(self):
+        from generator_3d import Generator3D
+        from test_validation_3d_mesh_amr import _case
+
+        with tempfile.TemporaryDirectory() as td:
+            case_dir = Generator3D(td).generate("amr_recon", _case(cores=2))
+            with open(os.path.join(case_dir, "Allrun"), encoding="utf-8") as handle:
+                allrun = handle.read()
+        self.assertIn("reconstructParMesh -time", allrun)
+        self.assertIn("pointProcAddressing", allrun)
+        self.assertIn("writeCellCentres", allrun)
+        self.assertNotIn("rm -rf processor*", allrun.split("Run Solver")[-1])
 
 
 if __name__ == "__main__":

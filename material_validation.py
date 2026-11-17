@@ -95,8 +95,11 @@ def validate_material_definition(
     *,
     rho_charge: Any = None,
     energy_j_per_kg: Any = None,
+    source_model: Any = None,
 ) -> List[ValidationIssue]:
     """Validate catalog / Custom material definitions without UI side effects."""
+    from source_capabilities import required_material_keys
+    required_keys = required_material_keys(source_model)
     issues: List[ValidationIssue] = []
     name = str(material_name or "").strip()
     if not name:
@@ -117,7 +120,7 @@ def validate_material_definition(
             props["energy"] = energy_j_per_kg
 
         missing: List[str] = []
-        for key in REQUIRED_CUSTOM_MATERIAL_KEYS:
+        for key in required_keys:
             if key == "energy":
                 if "energy" not in props and "E0" not in props:
                     missing.append("energy (or E0)")
@@ -135,7 +138,7 @@ def validate_material_definition(
                 )
             )
 
-        for key in ("rho", "A", "B", "R1", "R2", "omega"):
+        for key in (k for k in required_keys if k != "energy"):
             if key not in props:
                 continue
             number = _finite_number(props.get(key))
@@ -330,6 +333,7 @@ def validate_required_values(
                 getattr(inputs, "material_props", None),
                 rho_charge=getattr(inputs, "rho_charge", None),
                 energy_j_per_kg=getattr(inputs, "energy_j_per_kg", None),
+                source_model=getattr(inputs, "source_model", None),
             )
         )
 

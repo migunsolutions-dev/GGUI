@@ -284,6 +284,10 @@ class RunnerIntentTests(unittest.TestCase):
             os.makedirs(os.path.join(td, "0.1"))
             os.makedirs(os.path.join(td, "processor0", "0.1"))
             os.makedirs(os.path.join(td, "processor1", "0.1"))
+            from test_review_restart import checkpoint
+            checkpoint(td)
+            checkpoint(os.path.join(td, "processor0"))
+            checkpoint(os.path.join(td, "processor1"))
             runner = SolverRunner(
                 win_case_dir=td,
                 openfoam_bashrc="/opt/openfoam9/etc/bashrc",

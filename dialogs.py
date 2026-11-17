@@ -78,6 +78,9 @@ class RemapConfigDialog(QDialog):
         f1 = QFormLayout(grp_source)
         self.rad_1d = QRadioButton("Spherical 1D")
         self.rad_2d = QRadioButton("Cylindrical 2D")
+        from remap_capabilities import REMAP_2D_TO_3D_SUPPORTED
+        self.rad_2d.setEnabled(REMAP_2D_TO_3D_SUPPORTED)
+        self.rad_2d.setToolTip("2D -> 3D remap is not implemented or validated.")
         self.rad_1d.setChecked(True)
         f1.addRow(self.rad_1d)
         f1.addRow(self.rad_2d)
@@ -97,6 +100,13 @@ class RemapConfigDialog(QDialog):
         row_path_h.addWidget(self.le_case_path)
         row_path_h.addWidget(self.btn_browse)
         f2.addRow("Source Case Directory (root folder)", row_path)
+        self.lbl_transfer_extent = QLabel("—")
+        self.lbl_transfer_extent.setWordWrap(True)
+        self.lbl_transfer_extent.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        f2.addRow("Transfer extent", self.lbl_transfer_extent)
+        self.le_case_path.textChanged.connect(self._refresh_transfer_extent)
+        self.rad_1d.toggled.connect(self._refresh_transfer_extent)
+        self.rad_2d.toggled.connect(self._refresh_transfer_extent)
         layout.addWidget(grp_dataset)
 
         # --- Remap Origin (radial mapping center) ---
@@ -163,6 +173,28 @@ class RemapConfigDialog(QDialog):
         self.rad_specific.setChecked(tm == "specific")
         self.le_specific_time.setText(d.get("remap_specific_time") or "1e-4")
         self.le_specific_time.setEnabled(tm == "specific")
+        self._refresh_transfer_extent()
+
+    def _refresh_transfer_extent(self, *_args) -> None:
+        label = getattr(self, "lbl_transfer_extent", None)
+        if label is None:
+            return
+        if self.rad_2d.isChecked():
+            label.setText("2D → 3D remap is not supported.")
+            return
+        path = self.le_case_path.text().strip()
+        if not path:
+            label.setText("—")
+            return
+        from remap_extent import configured_domain_radius_1d
+
+        extent = configured_domain_radius_1d(path)
+        if extent.ok and extent.radius_m:
+            label.setText(f"{extent.radius_m:g} m (source 1D domain, read-only)")
+        else:
+            label.setText(
+                extent.message or "unavailable (source domain metadata required)"
+            )
 
     def _on_specific_toggled(self, checked: bool) -> None:
         self.le_specific_time.setEnabled(checked)
@@ -172,6 +204,7 @@ class RemapConfigDialog(QDialog):
         path = QFileDialog.getExistingDirectory(self, "Select Source Case Directory", start)
         if path:
             self.le_case_path.setText(path)
+            self._refresh_transfer_extent()
 
     def get_remap_config(self) -> Dict[str, Any]:
         """Return current remap configuration (call after accept())."""

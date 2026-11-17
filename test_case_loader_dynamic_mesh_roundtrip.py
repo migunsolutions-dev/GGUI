@@ -67,6 +67,8 @@ def _inputs_from_loaded(data: dict) -> CaseInputs3D:
         cylinder_radius=float(data.get("charge_radius") or data.get("cylinder_radius") or 0.1),
         cylinder_axis=str(data.get("cylinder_axis") or "Z"),
         material_name=str(data.get("material_name") or "C4"),
+        # This mesh-only fixture explicitly supplies its original source energy.
+        material_props={**data.get("custom_material_props", {}), "energy": 4.5e6},
         rho_charge=float(data.get("rho_charge") or 1601.0),
         energy_j_per_kg=float(data.get("energy_j_per_kg") or 4.5e6),
         p_atm=float(data.get("p_atm") or 101325.0),
@@ -145,6 +147,8 @@ class DynamicMeshRoundTripTests(unittest.TestCase):
                 d2 = f.read()
         self.assertIn("errorEstimator  scaledDelta;", d2)
         self.assertIn("scaledDeltaField p;", d2)
+        self.assertIn("balance no;", d2)
+        self.assertFalse(data.get("enable_balancing"))
         self.assertNotRegex(d2, r"errorEstimator\s+pressureGradient\s*;")
 
     def test_legacy_deltaCoeffs_p_maps_to_scaledDelta_p(self) -> None:

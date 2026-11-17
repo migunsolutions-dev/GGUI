@@ -54,11 +54,17 @@ def _trapz(y: np.ndarray, x: np.ndarray) -> float:
 
 
 def as_overpressure(pressure: np.ndarray, p_atm: float) -> np.ndarray:
-    """VIPER overpressure files are already Δp; blastFoam probes write absolute p."""
+    """VIPER overpressure files are already Δp; blastFoam probes write absolute p.
+
+    The decision uses the start of the trace. A later negative phase can pull
+    absolute pressure well below atmosphere, so the minimum of the whole series
+    is not a reliable test.
+    """
     p = np.asarray(pressure, dtype=float)
     if p.size == 0:
         return p
-    if float(np.nanmin(p)) > 0.4 * float(p_atm):
+    head = p[: min(8, p.size)]
+    if float(np.nanmedian(head)) > 0.5 * float(p_atm):
         return p - float(p_atm)
     return p
 

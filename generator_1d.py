@@ -5,6 +5,7 @@ from typing import Dict, Optional, Tuple
 
 import ig_source_state as igs
 import jwl_activation_energy as jwl_act
+from atmosphere import ambient_state
 from base_generator import ALPHA_C4_CHECK_SCRIPT_1D, BaseGenerator
 from models import (
     BOUNDARY_1D_REFLECT,
@@ -24,6 +25,8 @@ from completion_1d import (
 )
 from remap_handoff_1d import (
     HANDOFF_CRITERION,
+    PRE_ARRIVAL_DETECT_INTERVAL_STEPS,
+    HandoffGeometryError,
     handoff_plan,
     handoff_radius_m,
     uses_remap_handoff,
@@ -45,13 +48,22 @@ class Generator1D(BaseGenerator):
         self.openfoam_bashrc = openfoam_bashrc
 
     def generate(self, case_name: str, inputs: CaseInputs1D, rec: RecommendedParams1D) -> str:
-        if uses_remap_handoff(inputs):
-            handoff_radius_m(float(inputs.radius), float(inputs.cell_size))
+        ambient_state(inputs.p_atm, inputs.t_atm)  # validate before creating files
+        if self._run_mode(inputs) != RUN_MODE_REFLECT:
+            detect_r = self.resolved_detection_radius_m(inputs)
+        else:
+            detect_r = None
         # 1. Create Dirs
         case_dir = self.create_case_dirs(case_name)
         
         # 2. Derived Calculations
         charge_radius = self.calculate_charge_radius(inputs.mass_kg, inputs.rho_charge)
+        if detect_r is not None and charge_radius >= detect_r:
+            raise HandoffGeometryError(
+                f"The charge radius {charge_radius:g} m already reaches the "
+                f"pre-arrival detection station {detect_r:g} m. Increase the "
+                "stop / domain radius so a safe pre-arrival stop can be guaranteed."
+            )
         # IG needs r_min and dx up front: the burst state depends on which radial
         # shell the source cells occupy, so it cannot be derived per-file.
         ig_state = self.ig_state(inputs, rec)
@@ -103,16 +115,8 @@ class Generator1D(BaseGenerator):
             ig_state=ig_state,
         )
         self._write_completion_request(case_dir, inputs)
-        if uses_remap_handoff(inputs):
-            write_handoff_metadata(
-                case_dir,
-                handoff_plan(
-                    float(inputs.radius),
-                    float(inputs.cell_size),
-                    source_1d_case=case_dir,
-                ),
-            )
-        
+        self._write_case_metadata(case_dir, inputs)
+
         # --- FIX: Write Scripts ---
         self.write_scripts(
             case_dir,
@@ -218,21 +222,53 @@ class Generator1D(BaseGenerator):
         axis_eps = min(max(requested_eps, min_axis_eps), cone_half * 0.5)
         return axis_eps, cone_half, wedge_half
 
+    # Standalone Terminate meshes a little past R_stop so the transmissive
+    # outlet is not on the detection station. Remap precursors stay at R_user.
+    # Cap the old 10% pad at a few cells so a 20 m domain does not grow 400 cells.
     STANDALONE_OUTLET_PAD = 1.1
+    STANDALONE_OUTLET_PAD_FRAC = 0.10
+    STANDALONE_OUTLET_PAD_CELLS_MIN = 10
+    STANDALONE_OUTLET_PAD_CELLS_CAP = 20
+
+    @staticmethod
+    def standalone_outlet_pad_m(radius: float, cell_size: float) -> float:
+        """Length past the user radius for a standalone 1D outlet."""
+        try:
+            r = float(radius)
+            dx = float(cell_size)
+        except (TypeError, ValueError):
+            return 0.0
+        if not math.isfinite(r) or r <= 0.0 or not math.isfinite(dx) or dx <= 0.0:
+            return 0.0
+        frac = Generator1D.STANDALONE_OUTLET_PAD_FRAC * r
+        floor = Generator1D.STANDALONE_OUTLET_PAD_CELLS_MIN * dx
+        cap = Generator1D.STANDALONE_OUTLET_PAD_CELLS_CAP * dx
+        return max(floor, min(frac, cap))
 
     @staticmethod
     def source_domain_radius_m(inputs: CaseInputs1D) -> float:
-        """Outer mesh radius. Remap 1D must not solve past the user limit."""
+        """Outer mesh radius. Padding is numerical; it is not the transfer extent."""
         user = float(inputs.radius)
         if uses_remap_handoff(inputs):
             return user
-        return user * Generator1D.STANDALONE_OUTLET_PAD
+        return user + Generator1D.standalone_outlet_pad_m(user, float(inputs.cell_size))
+
+    @staticmethod
+    def configured_domain_radius_m(inputs: CaseInputs1D) -> float:
+        return float(inputs.radius)
+
+    @staticmethod
+    def _max_cfl(inputs: CaseInputs1D) -> float:
+        try:
+            value = float(getattr(inputs, "max_cfl", 0.5) or 0.5)
+        except (TypeError, ValueError):
+            value = 0.5
+        return value if math.isfinite(value) and value > 0.0 else 0.5
 
     @staticmethod
     def resolved_stop_radius_m(inputs: CaseInputs1D) -> float:
+        """Specified terminate-at-radius value. Does not shrink transfer extent."""
         domain = float(inputs.radius)
-        if uses_remap_handoff(inputs):
-            return handoff_radius_m(domain, float(inputs.cell_size))
         raw = getattr(inputs, "stop_radius_m", None)
         if raw is None:
             return domain
@@ -243,6 +279,15 @@ class Generator1D(BaseGenerator):
         if not math.isfinite(value) or value <= 0.0:
             return domain
         return min(value, domain)
+
+    @staticmethod
+    def resolved_detection_radius_m(inputs: CaseInputs1D) -> float:
+        """Watchdog station strictly inside the stop radius."""
+        return handoff_radius_m(
+            Generator1D.resolved_stop_radius_m(inputs),
+            float(inputs.cell_size),
+            max_cfl=Generator1D._max_cfl(inputs),
+        )
 
     @staticmethod
     def resolved_end_time_s(inputs: CaseInputs1D) -> float:
@@ -256,30 +301,56 @@ class Generator1D(BaseGenerator):
     def _write_completion_request(case_dir: str, inputs: CaseInputs1D) -> None:
         mode = Generator1D._run_mode(inputs)
         remap = uses_remap_handoff(inputs)
-        plan = (
-            handoff_plan(float(inputs.radius), float(inputs.cell_size), source_1d_case=case_dir)
-            if remap
-            else None
-        )
+        domain = Generator1D.configured_domain_radius_m(inputs)
+        stop_r = Generator1D.resolved_stop_radius_m(inputs)
+        detect = None
+        plan = None
+        if mode != RUN_MODE_REFLECT:
+            detect = Generator1D.resolved_detection_radius_m(inputs)
+            plan = handoff_plan(
+                stop_r,
+                float(inputs.cell_size),
+                source_1d_case=case_dir,
+                configured_domain_radius_m=domain,
+                max_cfl=Generator1D._max_cfl(inputs),
+            )
+            write_handoff_metadata(case_dir, plan)
         write_completion_record(
             case_dir,
             initial_completion_record(
                 mode=mode,
-                requested_stop_radius_m=Generator1D.resolved_stop_radius_m(inputs),
+                requested_stop_radius_m=stop_r,
                 p_atm=float(inputs.p_atm),
                 right_boundary=right_boundary_for_mode(mode),
                 end_time_s=Generator1D.resolved_end_time_s(inputs),
                 remap_for_2d=remap,
-                remap_radius_m=None if plan is None else plan["remap_radius_m"],
-                dr_1d_m=None if plan is None else plan["dr_1d_m"],
+                remap_radius_m=domain,
+                configured_domain_radius_m=domain,
+                dr_1d_m=float(inputs.cell_size),
                 remap_front_buffer_cells=(
                     None if plan is None else plan["remap_front_buffer_cells"]
                 ),
-                handoff_radius_m=None if plan is None else plan["handoff_radius_m"],
-                criterion=HANDOFF_CRITERION if remap else None,
+                handoff_radius_m=detect,
+                criterion=HANDOFF_CRITERION if detect is not None else None,
                 source_model=Generator1D.source_model(inputs),
             ),
         )
+
+    @staticmethod
+    def _write_case_metadata(case_dir: str, inputs: CaseInputs1D) -> None:
+        payload = {
+            "radius": float(inputs.radius),
+            "domain": {"radius_m": float(inputs.radius)},
+            "cell_size": float(inputs.cell_size),
+            "stop_mode": Generator1D._run_mode(inputs),
+            "stop_radius_m": Generator1D.resolved_stop_radius_m(inputs),
+            "remap_for_2d": bool(getattr(inputs, "remap_for_2d", False)),
+            "source_model": Generator1D.source_model(inputs),
+        }
+        path = os.path.join(case_dir, "case_1d.json")
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
 
     def ignition_point_in_wedge(
         self, inputs: CaseInputs1D, rec: RecommendedParams1D
@@ -306,7 +377,7 @@ class Generator1D(BaseGenerator):
     ) -> None:
         # Write to 0.orig so Allrun's "cp -r 0.orig 0" restores initial conditions (same as 3D flow).
         zero_dir = os.path.join(case_dir, "0.orig")
-        rho_air = 1.225
+        rho_air = ambient_state(inputs.p_atm, inputs.t_atm).rho
         patches = ["origin", "outlet", "axis", "outerCone", "wedgeFront", "wedgeBack"]
         right = self._right_boundary(inputs)
 
@@ -557,7 +628,7 @@ PIMPLE { nCorrectors 3; nNonOrthogonalCorrectors 0; }
             # because the single-phase system takes all its fluxes from fluxScheme.
             fv_sch = self._foam_header("fvSchemes", "dictionary", "system") + r"""
 fluxScheme      Tadmor;
-ddtSchemes      { default Euler; timeIntegrator RK2SSP; }
+ddtSchemes      { default Euler; timeIntegrator Euler; }
 gradSchemes     { default cellMDLimited leastSquares 1.0; }
 divSchemes      { default none; }
 laplacianSchemes { default Gauss linear corrected; }
@@ -567,7 +638,7 @@ snGradSchemes   { default corrected; }
         else:
             fv_sch = self._foam_header("fvSchemes", "dictionary", "system") + r"""
 fluxScheme      Tadmor;
-ddtSchemes      { default Euler; timeIntegrator RK2SSP; }
+ddtSchemes      { default Euler; timeIntegrator Euler; }
 gradSchemes     { default cellMDLimited leastSquares 1.0; }
 divSchemes      { default none; div(alphaRhoPhi.c4,lambda.c4) Gauss linear; }
 laplacianSchemes { default Gauss linear corrected; }
@@ -635,9 +706,13 @@ regions ( sphereToCell {{ centre (0 0 0); radius {float(charge_radius):.10g}; fi
 """
 
         watchdog_path = os.path.join(case_dir, ".watchdog_target_radius")
+        if self._run_mode(inputs) == RUN_MODE_REFLECT:
+            detect_r = self.resolved_stop_radius_m(inputs)
+        else:
+            detect_r = self.resolved_detection_radius_m(inputs)
         stop_radius = max(
             r_min + 1e-7,
-            min(self.resolved_stop_radius_m(inputs), r_max_val - 1e-7),
+            min(detect_r, r_max_val - 1e-7),
         )
         watchdog_mid = vtx_spherical(stop_radius, theta_mid, 0.0)
         watchdog_point = (
@@ -650,7 +725,7 @@ regions ( sphereToCell {{ centre (0 0 0); radius {float(charge_radius):.10g}; fi
         libs            ("libfieldFunctionObjects.so");
         fields          (p);
         writeControl    timeStep;
-        writeInterval   1;
+        writeInterval   {int(PRE_ARRIVAL_DETECT_INTERVAL_STEPS)};
         probeLocations  ( {watchdog_point} );
     }}
 """

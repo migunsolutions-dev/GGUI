@@ -1,0 +1,368 @@
+{
+  "Tadmor": {
+    "solver_s": 20.26,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 4923.57,
+    "n_steps": 3245,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.51673e-05,
+        "peak_pa": 19980775.0,
+        "impulse_pas": 216.45003431490002,
+        "duration_s": 0.00014994077947019866,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.19456339295456143,
+        "undershoot_below_window_end_pa": -26386.0,
+        "decay_wiggle_pa": 14895809.633532934,
+        "decay_extrema": 0,
+        "samples_in_window": 836
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000106524,
+        "peak_pa": 7476165.0,
+        "impulse_pas": 195.66488225350002,
+        "duration_s": 4.852773581668912e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.2501948160535117,
+        "undershoot_below_window_end_pa": -393.40000000000146,
+        "decay_wiggle_pa": 3301313.8127831714,
+        "decay_extrema": 0,
+        "samples_in_window": 619
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000216083,
+        "peak_pa": 3929285.0,
+        "impulse_pas": 191.535499878,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.4589814233783979,
+        "undershoot_below_window_end_pa": 0.0,
+        "decay_wiggle_pa": 1286464.6572104022,
+        "decay_extrema": 0,
+        "samples_in_window": 424
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.6782458580822853,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 29,
+    "profile_time_s": 0.000249982,
+    "conserved": {
+      "time_s": 0.000368808,
+      "mass_kg": 5.841403329262915,
+      "energy_j": 9496833.150818614,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "Kurganov": {
+    "solver_s": 20.04,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 4132.97,
+    "n_steps": 3318,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.52608e-05,
+        "peak_pa": 21539175.0,
+        "impulse_pas": 216.05902216559997,
+        "duration_s": 0.0001490662,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.17007158407088058,
+        "undershoot_below_window_end_pa": -77742.0,
+        "decay_wiggle_pa": 15904043.957244655,
+        "decay_extrema": 0,
+        "samples_in_window": 843
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000106264,
+        "peak_pa": 7114985.0,
+        "impulse_pas": 195.66628671350003,
+        "duration_s": 4.937848911070319e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.20602471211714143,
+        "undershoot_below_window_end_pa": -38708.7,
+        "decay_wiggle_pa": 3294097.9617834394,
+        "decay_extrema": 0,
+        "samples_in_window": 629
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000215931,
+        "peak_pa": 3945885.0,
+        "impulse_pas": 196.10649562400002,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.2605795448555451,
+        "undershoot_below_window_end_pa": 0.0,
+        "decay_wiggle_pa": 1246228.7837837841,
+        "decay_extrema": 0,
+        "samples_in_window": 445
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.677247556859835,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 25,
+    "profile_time_s": 0.000250068,
+    "conserved": {
+      "time_s": 0.000372389,
+      "mass_kg": 5.6548283483042265,
+      "energy_j": 9166004.682380712,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "HLL": {
+    "solver_s": 20.92,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 0.0,
+    "n_steps": 3332,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.52616e-05,
+        "peak_pa": 21658775.0,
+        "impulse_pas": 215.96128293104996,
+        "duration_s": 0.00014959221395348838,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.175081279695742,
+        "undershoot_below_window_end_pa": -83943.0,
+        "decay_wiggle_pa": 15889902.04245283,
+        "decay_extrema": 0,
+        "samples_in_window": 849
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000106375,
+        "peak_pa": 8094615.0,
+        "impulse_pas": 193.79351142949997,
+        "duration_s": 4.992424732615995e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.6174996003516905,
+        "undershoot_below_window_end_pa": -10373.599999999991,
+        "decay_wiggle_pa": 3322556.674235105,
+        "decay_extrema": 0,
+        "samples_in_window": 622
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000215642,
+        "peak_pa": 4622135.0,
+        "impulse_pas": 194.94356267749998,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.7275392814962102,
+        "undershoot_below_window_end_pa": -384559.0,
+        "decay_wiggle_pa": 1415842.735426009,
+        "decay_extrema": 0,
+        "samples_in_window": 447
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.677247556859835,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 23,
+    "profile_time_s": 0.000249961,
+    "conserved": {
+      "time_s": 0.000371673,
+      "mass_kg": 5.712262387783512,
+      "energy_j": 9313411.208116626,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "HLLC": {
+    "solver_s": 20.33,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 3669.08,
+    "n_steps": 3184,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.74813e-05,
+        "peak_pa": 21017875.0,
+        "impulse_pas": 207.34068882435,
+        "duration_s": 0.00014366753922829582,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.17599787381363696,
+        "undershoot_below_window_end_pa": -1.0,
+        "decay_wiggle_pa": 10505815.475,
+        "decay_extrema": 0,
+        "samples_in_window": 801
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000108279,
+        "peak_pa": 7533615.0,
+        "impulse_pas": 190.519246209,
+        "duration_s": 4.724155957311162e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.2989439291010035,
+        "undershoot_below_window_end_pa": -5178.5999999999985,
+        "decay_wiggle_pa": 3295323.6758169937,
+        "decay_extrema": 0,
+        "samples_in_window": 613
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000214725,
+        "peak_pa": 3643355.0,
+        "impulse_pas": 187.964092681,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.21750964505850529,
+        "undershoot_below_window_end_pa": -123371.0,
+        "decay_wiggle_pa": 1206505.2906178487,
+        "decay_extrema": 0,
+        "samples_in_window": 438
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.6792441593313269,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 19,
+    "profile_time_s": 0.00025001,
+    "conserved": {
+      "time_s": 0.000369063,
+      "mass_kg": 5.872850782791118,
+      "energy_j": 9552792.011697652,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "AUSM+": {
+    "solver_s": 20.07,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 0.0,
+    "n_steps": 3330,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.52407e-05,
+        "peak_pa": 20811275.0,
+        "impulse_pas": 212.8486648394,
+        "duration_s": 0.00014629895838509318,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.14851084906506404,
+        "undershoot_below_window_end_pa": -79609.0,
+        "decay_wiggle_pa": 14141999.554770317,
+        "decay_extrema": 0,
+        "samples_in_window": 850
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000106782,
+        "peak_pa": 7323995.0,
+        "impulse_pas": 194.4910039775,
+        "duration_s": 4.757092051259073e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.17214770927708173,
+        "undershoot_below_window_end_pa": -63259.3,
+        "decay_wiggle_pa": 3981493.3952456415,
+        "decay_extrema": 0,
+        "samples_in_window": 632
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000216368,
+        "peak_pa": 4418805.0,
+        "impulse_pas": 189.50825586649995,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.578970782927496,
+        "undershoot_below_window_end_pa": 0.0,
+        "decay_wiggle_pa": 1103993.720720721,
+        "decay_extrema": 0,
+        "samples_in_window": 445
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.6782458580822853,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 24,
+    "profile_time_s": 0.00025004,
+    "conserved": {
+      "time_s": 0.000370374,
+      "mass_kg": 5.81259004449952,
+      "energy_j": 9449425.133747324,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  },
+  "AUSM+up": {
+    "solver_s": 19.36,
+    "min_deltaT_s": 1e-08,
+    "min_p_pa": 124.551,
+    "n_steps": 3224,
+    "warnings": 2207,
+    "gauges": [
+      {
+        "radius_m": 0.25,
+        "arrival_s": 3.69406e-05,
+        "peak_pa": 20657375.0,
+        "impulse_pas": 209.50621994724997,
+        "duration_s": 0.00014387598541266796,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.1997145524528017,
+        "undershoot_below_window_end_pa": 0.0,
+        "decay_wiggle_pa": 11350426.877777778,
+        "decay_extrema": 0,
+        "samples_in_window": 811
+      },
+      {
+        "radius_m": 0.5,
+        "arrival_s": 0.000108018,
+        "peak_pa": 7596525.0,
+        "impulse_pas": 192.871387194,
+        "duration_s": 4.775019797028975e-05,
+        "duration_note": "closed",
+        "overshoot_ratio": 0.16954362314846605,
+        "undershoot_below_window_end_pa": -32487.5,
+        "decay_wiggle_pa": 3672350.3901771335,
+        "decay_extrema": 0,
+        "samples_in_window": 622
+      },
+      {
+        "radius_m": 0.75,
+        "arrival_s": 0.000216062,
+        "peak_pa": 4200855.0,
+        "impulse_pas": 195.29608207500002,
+        "duration_s": null,
+        "duration_note": "open at stop",
+        "overshoot_ratio": 0.297100643786763,
+        "undershoot_below_window_end_pa": 0.0,
+        "decay_wiggle_pa": 1540064.7808219176,
+        "decay_extrema": 0,
+        "samples_in_window": 439
+      }
+    ],
+    "shock_rise_width_m": null,
+    "contact_radius_m": 0.6782458580822853,
+    "inner_density_extrema": 0,
+    "shocked_velocity_extrema": 26,
+    "profile_time_s": 0.000249989,
+    "conserved": {
+      "time_s": 0.000371156,
+      "mass_kg": 5.673862754416201,
+      "energy_j": 9215209.186151203,
+      "n_cells": 1090,
+      "r_min_m": 0.010382332828339098,
+      "r_max_m": 1.0976322062800545
+    }
+  }
+}

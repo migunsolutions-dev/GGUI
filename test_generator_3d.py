@@ -52,6 +52,7 @@ class Generator3DWriteTests(unittest.TestCase):
             write_interval_steps=37,
             write_volumes=False,
             write_surfaces=True,
+            surface_planes=(("explicitXY",0.0,0.0,1.0,0.0,0.0,1.0),),
             keep_openfoam_time_folders=True,
             cycle_write=6,
             probe_points=((0.0, 0.0, 1.0),),

@@ -9,6 +9,7 @@ try:
 except ImportError:
     pv = None
 
+from atmosphere import ambient_state
 from base_generator import BaseGenerator
 from charge_capture import resolve_charge_capture_radius_m, CAPTURE_CELL_SAFETY
 from charge_seed_plan import build_charge_seed_plan
@@ -26,6 +27,7 @@ from models import CaseInputs3D
 from output_options import extra_function_objects, obstacle_monitor_block, section_plane_point, surfaces_vtk_block
 from path_utils import win_to_wsl_path
 from remap_snapshot_1d import resolve_remap_source
+from remap_capabilities import require_supported_remap, source_model_for_remap
 from startup_capture_guard import require_safe_capture
 
 
@@ -491,178 +493,23 @@ def _resolve_time_dir(case_path, requested_time, tolerance_rel=1e-9):
         diagnostics["error"] = f"Cannot parse requested time as float: {{requested_str}}"
         return None, diagnostics
     
-    # Exact numeric match (within tolerance)
-    abs_tol = abs(requested_val * tolerance_rel) if requested_val != 0 else tolerance_rel
+    # Numerically equal spelling only; never substitute a nearby time.
     for t_val, t_name in available:
-        if abs(t_val - requested_val) < abs_tol:
+        if t_val == requested_val:
             diagnostics["method"] = "exact_numeric"
             diagnostics["resolved"] = t_name
             diagnostics["requested_val"] = requested_val
             diagnostics["resolved_val"] = t_val
             return t_name, diagnostics
     
-    # No exact match - find closest
-    closest = min(available, key=lambda x: abs(x[0] - requested_val))
-    diagnostics["method"] = "closest"
-    diagnostics["resolved"] = closest[1]
-    diagnostics["requested_val"] = requested_val
-    diagnostics["resolved_val"] = closest[0]
-    diagnostics["error"] = f"No exact match; using closest: {{closest[1]}} (requested={{requested_val}}, found={{closest[0]}})"
-    return closest[1], diagnostics
+    diagnostics["error"] = "Requested time does not exist; no nearest-time substitution is allowed."
+    return None, diagnostics
 
-def _parse_of_points(path):
-    with open(path, "r") as f:
-        content = f.read()
-    start = content.find("points")
-    if start == -1:
-        return np.zeros((0, 3))
-    pts = []
-    for m in re.finditer(r"\(\s*([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)\s*\)", content[start:start+100000]):
-        pts.append((float(m.group(1)), float(m.group(2)), float(m.group(3))))
-    return np.array(pts) if pts else np.zeros((0, 3))
 
-def _parse_internal_field(path, is_vector=False):
-    with open(path, "r") as f:
-        text = f.read()
-    if "uniform" in text:
-        m = re.search(r"internalField\s+uniform\s+([^;]+);", text)
-        if m:
-            val = m.group(1).strip()
-            if is_vector:
-                t = tuple(float(x) for x in re.findall(r"[\d.e+-]+", val))
-                return None, np.array(t[:3] if len(t) >= 3 else (0, 0, 0))
-            return None, float(re.search(r"[\d.e+-]+", val).group())
-    m = re.search(r"internalField\s+nonuniform\s+List<\w+>\s*(\d+)\s*\(([^)]+(?:\([^)]*\)[^)]*)*)\)\s*;", text, re.DOTALL)
-    if not m:
-        return None, np.zeros(3) if is_vector else 0.0
-    n = int(m.group(1))
-    inner = m.group(2)
-    if is_vector:
-        vals = []
-        for triple in re.finditer(r"\(([^)]+)\)", inner):
-            parts = triple.group(1).split()
-            if len(parts) >= 3:
-                vals.append((float(parts[0]), float(parts[1]), float(parts[2])))
-        return np.array(vals[:n]) if vals else None, np.zeros(3)
-    nums = re.findall(r"[\d.e+-]+", inner)
-    return np.array([float(x) for x in nums[:n]]), 0.0
-
-def _read_1d_data(source_case, time_dir):
-    mesh_dir = os.path.join(source_case, "constant", "polyMesh")
-    points_path = os.path.join(mesh_dir, "points")
-    if not os.path.isfile(points_path):
-        return None
-    points = _parse_of_points(points_path)
-    if len(points) == 0:
-        return None
-    r_pts = np.linalg.norm(points, axis=1)
-    r_min, r_max = float(np.min(r_pts)), float(np.max(r_pts))
-    time_path = os.path.join(source_case, time_dir)
-    def read_field(name, vec=False):
-        p = os.path.join(time_path, name)
-        if not os.path.isfile(p):
-            return None, None
-        return _parse_internal_field(p, is_vector=vec)
-    p_arr, p_def = read_field("p")
-    T_arr, T_def = read_field("T")
-    rho4_arr, r4_def = read_field("rho.c4")
-    rhoa_arr, ra_def = read_field("rho.air")
-    a4_arr, a4_def = read_field("alpha.c4")
-    U_arr, U_def = read_field("U", vec=True)
-    n = len(p_arr) if p_arr is not None else (len(T_arr) if T_arr is not None else 1)
-    n = max(1, n)
-    r_1d = None
-    try:
-        from remap_snapshot_1d import cell_radii_from_poly_mesh
-        r_mesh = cell_radii_from_poly_mesh(SOURCE_1D_CASE, n)
-        if r_mesh is not None and len(r_mesh) == n:
-            r_1d = r_mesh
-    except Exception:
-        r_1d = None
-    if r_1d is None:
-        return None
-    if p_arr is None: p_arr = np.full(n, p_def)
-    if T_arr is None: T_arr = np.full(n, T_def)
-    if rho4_arr is None: rho4_arr = np.full(n, r4_def)
-    if rhoa_arr is None: rhoa_arr = np.full(n, ra_def)
-    if a4_arr is None: a4_arr = np.full(n, a4_def)
-    if U_arr is None: U_mag = np.zeros(n)
-    else: U_mag = np.linalg.norm(U_arr, axis=1)
-    return {{"r": r_1d, "p": p_arr, "T": T_arr, "rho.c4": rho4_arr, "rho.air": rhoa_arr, "alpha.c4": a4_arr, "U_mag": U_mag}}
-
-def _read_3d_cell_centres():
-    c_file = os.path.join("0", "C")
-    if os.path.isfile(c_file):
-        with open(c_file, "r") as f:
-            lines = f.readlines()
-        i = 0
-        while i < len(lines):
-            if "internalField" in lines[i] and "nonuniform" in lines[i] and "List<vector>" in lines[i]:
-                try:
-                    n = int(lines[i + 1].strip().rstrip(";"))
-                    i += 2
-                    while i < len(lines) and lines[i].strip() != "(":
-                        i += 1
-                    i += 1
-                    pts = []
-                    for _ in range(n):
-                        if i >= len(lines):
-                            break
-                        m = re.match(r"\s*\(\s*([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)\s*\)", lines[i])
-                        if m:
-                            pts.append((float(m.group(1)), float(m.group(2)), float(m.group(3))))
-                        i += 1
-                    if len(pts) == n:
-                        return np.array(pts)
-                except (ValueError, IndexError):
-                    pass
-                break
-            i += 1
-        pts = []
-        with open(c_file, "r") as f:
-            text = f.read()
-        start = text.find("internalField nonuniform List<vector>")
-        if start >= 0:
-            end = text.find("boundaryField", start)
-            if end < 0:
-                end = len(text)
-            block = text[start:end]
-            for m in re.finditer(r"\(\s*([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)\s*\)", block):
-                pts.append((float(m.group(1)), float(m.group(2)), float(m.group(3))))
-        if pts:
-            return np.array(pts)
-    try:
-        import pyvista as pv
-        if os.path.isfile("case.foam"):
-            mesh = pv.read("case.foam")
-            if hasattr(mesh, "__getitem__") and len(mesh) > 0:
-                mesh = mesh[0]
-            return np.array(mesh.cell_centers().points)
-    except Exception:
-        pass
-    return None
-
-def _read_0_orig_internal(zero_dir, name, n_cells, is_vector=False):
-    path = os.path.join(zero_dir, name)
-    if not os.path.isfile(path):
-        return None
-    arr, default = _parse_internal_field(path, is_vector=is_vector)
-    if arr is not None and len(arr) == n_cells:
-        return np.asarray(arr)
-    if is_vector:
-        return np.full((n_cells, 3), default)
-    return np.full(n_cells, default)
-
-def _read_bc(filepath):
-    with open(filepath, "r") as f:
-        text = f.read()
-    if "boundaryField" not in text:
-        return ""
-    start = text.find("boundaryField")
-    end = text.rfind("}}")
-    if start == -1 or end == -1:
-        return ""
-    return text[start:end+1]
+from remap_native_io import (
+    _parse_internal_field, _read_1d_data, _read_3d_cell_centres,
+    _read_0_orig_internal, _read_bc, verified_remap_source,
+)
 
 def fast_write(path, name, dim, arr, bc, is_vector=False):
     n = len(arr)
@@ -683,62 +530,9 @@ def fast_write(path, name, dim, arr, bc, is_vector=False):
         f.write(bc + "\n")
 
 def main():
-    snap = None
-    snap_err = None
-    try:
-        from remap_snapshot_1d import load_profile_for_remap
-        snap, snap_err = load_profile_for_remap(SOURCE_1D_CASE)
-    except Exception:
-        snap = None
-        snap_err = None
-    if snap_err:
-        print("remap_radial: %s" % snap_err, file=sys.stderr)
-        sys.exit(1)
-    if snap is not None:
-        data_1d = snap
-        print("remap_radial: using dedicated 1D remap snapshot", file=sys.stderr)
-    else:
-        # Robust time directory resolution
-        time_dir, diag = _resolve_time_dir(SOURCE_1D_CASE, SOURCE_TIME)
-        
-        if not time_dir:
-            print("remap_radial: FATAL - 1D time directory not found", file=sys.stderr)
-            print("=" * 70, file=sys.stderr)
-            print("  SOURCE_1D_CASE:     %s" % SOURCE_1D_CASE, file=sys.stderr)
-            print("  SOURCE_TIME (raw):  %s" % repr(SOURCE_TIME), file=sys.stderr)
-            print("  Case exists:        %s" % os.path.isdir(SOURCE_1D_CASE), file=sys.stderr)
-            if diag.get("candidates"):
-                print("  Available times:    %s" % diag["candidates"], file=sys.stderr)
-            else:
-                print("  Available times:    (none found)", file=sys.stderr)
-            if diag.get("error"):
-                print("  Error:              %s" % diag["error"], file=sys.stderr)
-            print("=" * 70, file=sys.stderr)
-            print("", file=sys.stderr)
-            print("RESOLUTION HINTS:", file=sys.stderr)
-            print("  1. Ensure the 1D case has been run and time directories exist.", file=sys.stderr)
-            print("  2. Check SOURCE_1D_CASE path is accessible (WSL: use /mnt/c/... or /home/...).", file=sys.stderr)
-            if diag.get("candidates"):
-                print("  3. Try SOURCE_TIME='latest' or one of: %s" % diag["candidates"][:5], file=sys.stderr)
-            print("", file=sys.stderr)
-            sys.exit(1)
-        
-        # Success: print resolution info
-        if diag["method"] == "exact_string":
-            print("remap_radial: Resolved SOURCE_TIME '%s' -> '%s' (exact string match)" % (SOURCE_TIME, time_dir), file=sys.stderr)
-        elif diag["method"] == "exact_numeric":
-            print("remap_radial: Resolved SOURCE_TIME '%s' (%.6g) -> '%s' (%.6g) [exact numeric]" % (
-                SOURCE_TIME, diag["requested_val"], time_dir, diag["resolved_val"]), file=sys.stderr)
-        elif diag["method"] == "closest":
-            print("remap_radial: WARNING - No exact match for SOURCE_TIME '%s' (%.6g)" % (SOURCE_TIME, diag["requested_val"]), file=sys.stderr)
-            print("remap_radial: Using closest time: '%s' (%.6g) [diff=%.3g]" % (
-                time_dir, diag["resolved_val"], abs(diag["resolved_val"] - diag["requested_val"])), file=sys.stderr)
-        elif diag["method"] == "latest":
-            print("remap_radial: Resolved SOURCE_TIME 'latest' -> '%s'" % time_dir, file=sys.stderr)
-        data_1d = _read_1d_data(SOURCE_1D_CASE, time_dir)
-        if not data_1d:
-            print("remap_radial: failed to read 1D data", file=sys.stderr)
-            sys.exit(1)
+    resolved = verified_remap_source(SOURCE_1D_CASE, SOURCE_TIME)
+    data_1d = resolved.profile
+    print("remap_radial: using verified %s at %s" % (resolved.source_type, resolved.time_label), file=sys.stderr)
     r_1d = data_1d["r"]
     C = _read_3d_cell_centres()
     if C is None or len(C) == 0:
@@ -750,14 +544,8 @@ def main():
     n_cells = len(R)
     zero_dir = "0.orig" if os.path.isdir("0.orig") else "0"
     from remap_fields_2d import effective_mapped_radius
-    _user_r = 0.0
-    try:
-        _hp = os.path.join(SOURCE_1D_CASE, "ggui_remap_handoff.json")
-        if os.path.isfile(_hp):
-            with open(_hp, encoding="utf-8") as _hf:
-                _user_r = float((json.load(_hf).get("remap_radius_m") or 0.0))
-    except Exception:
-        _user_r = 0.0
+    from remap_native_io import read_handoff_radius
+    _user_r = read_handoff_radius(SOURCE_1D_CASE)
     R_remap = effective_mapped_radius(r_1d, _user_r)
     mask = R <= R_remap
     inside_count = int(np.sum(mask))
@@ -778,23 +566,11 @@ def main():
     R_hat = R_vec / R[:, np.newaxis]
     U_mapped = U_mag_mapped[:, np.newaxis] * R_hat
     p_orig = _read_0_orig_internal(zero_dir, "p", n_cells)
-    if p_orig is None:
-        p_orig = np.full(n_cells, 101325.0)
     T_orig = _read_0_orig_internal(zero_dir, "T", n_cells)
-    if T_orig is None:
-        T_orig = np.full(n_cells, 300.0)
     rho4_orig = _read_0_orig_internal(zero_dir, "rho.c4", n_cells)
-    if rho4_orig is None:
-        rho4_orig = np.full(n_cells, 1600.0)
     rhoa_orig = _read_0_orig_internal(zero_dir, "rho.air", n_cells)
-    if rhoa_orig is None:
-        rhoa_orig = np.full(n_cells, 1.225)
     a4_orig = _read_0_orig_internal(zero_dir, "alpha.c4", n_cells)
-    if a4_orig is None:
-        a4_orig = np.zeros(n_cells)
     U_orig = _read_0_orig_internal(zero_dir, "U", n_cells, is_vector=True)
-    if U_orig is None:
-        U_orig = np.zeros((n_cells, 3))
     p_3d = np.where(mask, p_mapped, p_orig)
     T_3d = np.where(mask, T_mapped, T_orig)
     rho4_3d = np.where(mask, rho4_mapped, rho4_orig)
@@ -908,9 +684,47 @@ class Generator3D(BaseGenerator):
             raise ValueError("Charge center must lie inside the domain bounds.")
 
     def generate(self, case_name: str, inputs: CaseInputs3D) -> str:
-        """Generate 3D OpenFOAM case. Returns case_dir.
-        
-        """
+        """Generate 3D OpenFOAM case. Returns case_dir."""
+        from source_capabilities import require_supported_3d_models
+        require_supported_3d_models(inputs)
+        ambient_state(inputs.p_atm, inputs.t_atm)  # validate before creating files
+        if not getattr(inputs, "remap_enabled", False) and inputs.ignition_mode == "Manual":
+            point = inputs.initiation_point
+            if (point is None or len(point) != 3
+                or any(not math.isfinite(float(value)) for value in point)
+                or any(not (lo <= value <= hi) for value, lo, hi in
+                       zip(point, inputs.min_point, inputs.max_point))):
+                raise ValueError("Manual initiation point must be finite and inside the requested domain; it will not be relocated.")
+
+        if getattr(inputs, "remap_enabled", False):
+            src_type = str(getattr(inputs, "remap_source_type", "1D") or "1D")
+            if src_type.upper() == "2D":
+                raise ValueError(
+                    "2D → 3D remap is not supported. Use a spherical 1D precursor."
+                )
+            require_supported_remap(src_type, None)
+            source = getattr(inputs, "remap_case_path", "") or ""
+            if source.strip():
+                source_root, _ = _split_source_case_and_time(source)
+                require_supported_remap("1D", source_model_for_remap(source_root))
+                from remap_extent import (
+                    configured_domain_radius_1d,
+                    destination_3d_coverage_error,
+                )
+
+                extent = configured_domain_radius_1d(source_root)
+                if not extent.ok or extent.radius_m is None:
+                    raise ValueError(extent.message)
+                origin = getattr(inputs, "remap_origin", None) or inputs.charge_center
+                cover = destination_3d_coverage_error(
+                    min_point=inputs.min_point,
+                    max_point=inputs.max_point,
+                    origin=origin,
+                    source_radius_m=float(extent.radius_m),
+                )
+                if cover:
+                    raise ValueError(cover)
+
         self._charge_clipped_by_domain = False
         self._charge_warnings = []
         self._last_domain_alignment = None
@@ -958,6 +772,15 @@ class Generator3D(BaseGenerator):
                     if remap_resolved.blocked:
                         raise ValueError(remap_resolved.message)
                     if remap_resolved.ok:
+                        if remap_time_mode != "latest":
+                            from decimal import Decimal, InvalidOperation
+                            requested_time = getattr(inputs, "remap_specific_time", None) or source_time_from_path
+                            try:
+                                exact_match = Decimal(str(requested_time)) == Decimal(str(remap_resolved.physical_time))
+                            except InvalidOperation:
+                                exact_match = False
+                            if not exact_match:
+                                raise ValueError("Specific remap time does not match the verified source time; no nearest-time substitution is allowed.")
                         mapped_source_time = remap_resolved.time_label
                     elif remap_time_mode != "latest":
                         mapped_source_time = (
@@ -1197,13 +1020,8 @@ class Generator3D(BaseGenerator):
     ) -> None:
         """Write remap_radial.py into the case root for Autodyn-style radial remap from 1D."""
         ox, oy, oz = float(origin[0]), float(origin[1]), float(origin[2])
-        here = os.path.dirname(os.path.abspath(__file__))
-        snap_src = os.path.join(here, "remap_snapshot_1d.py")
-        if os.path.isfile(snap_src):
-            shutil.copyfile(snap_src, os.path.join(case_dir, "remap_snapshot_1d.py"))
-        fields_src = os.path.join(here, "remap_fields_2d.py")
-        if os.path.isfile(fields_src):
-            shutil.copyfile(fields_src, os.path.join(case_dir, "remap_fields_2d.py"))
+        from remap_runtime import copy_remap_runtime
+        copy_remap_runtime(case_dir)
         script = _REMAP_RADIAL_SCRIPT.format(
             source_case=repr(source_case_linux),
             source_time=repr(source_time),
@@ -1652,21 +1470,39 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
             base_name = safe_name[:-4]
             dst = os.path.join(tri_surface_dir, safe_name)
             try:
-                if pv:
-                    try:
-                        mesh = pv.read(obs.stl_path)
-                        if abs(obs.scale - 1.0) > 1e-6: mesh.scale([obs.scale]*3, inplace=True)
-                        mesh.translate([obs.offset_x, obs.offset_y, obs.offset_z], inplace=True)
-                        mesh.save(dst, binary=True)
-                    except Exception as pv_err:
-                        print(f"PyVista failed for {obs.stl_path}: {pv_err}; falling back to file copy.")
-                        shutil.copy2(obs.stl_path, dst)
-                else:
+                from geometry_units import stl_scale_to_metres
+                effective_scale = stl_scale_to_metres(obs.scale, obs.units)
+                transform = (effective_scale != 1.0 or any(
+                    value != 0.0 for value in (obs.offset_x, obs.offset_y, obs.offset_z)
+                ))
+                if not all(math.isfinite(float(value)) for value in (
+                    obs.scale, obs.offset_x, obs.offset_y, obs.offset_z
+                )) or obs.scale <= 0:
+                    raise ValueError("STL transform requires positive scale and finite offsets.")
+                if pv is None:
+                    if transform:
+                        raise RuntimeError("Cannot transform STL: PyVista is unavailable.")
                     shutil.copy2(obs.stl_path, dst)
+                else:
+                    import numpy as np
+                    mesh = pv.read(obs.stl_path)
+                    if mesh.n_points == 0 or not np.all(np.isfinite(mesh.points)):
+                        raise ValueError("STL has no finite geometry to transform.")
+                    mesh.scale([effective_scale]*3, inplace=True)
+                    mesh.translate([obs.offset_x, obs.offset_y, obs.offset_z], inplace=True)
+                    mesh.save(dst, binary=True)
+                    written = pv.read(dst)
+                    # STL stores float32 vertices and readers may merge/reorder them.
+                    # Verify geometry through bounds and surface area, not point order.
+                    if (written.n_cells != mesh.n_cells
+                        or not np.all(np.isfinite(written.points))
+                        or not np.allclose(written.bounds, mesh.bounds, rtol=2e-6, atol=1e-9)
+                        or not math.isclose(written.area, mesh.area, rel_tol=2e-6, abs_tol=1e-15)):
+                        raise ValueError("STL transform verification failed after writing.")
                 stl_names.append(safe_name)
                 stl_base_names.append(base_name)
             except Exception as e:
-                raise RuntimeError(f"Cannot copy obstacle STL {obs.stl_path}: {e}") from e
+                raise RuntimeError(f"Cannot prepare/transform obstacle STL {obs.stl_path}: {e}") from e
 
         if not stl_names: return
 
@@ -1705,7 +1541,7 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
             clean_name = name.replace(".", "_")
             # If STL was not pre-scaled by PyVista, add scale keyword for snappy
             obs = inputs.obstacles[idx] if idx < len(inputs.obstacles) else None
-            obs_scale = obs.scale if obs and abs(obs.scale - 1.0) > 1e-6 else None
+            obs_scale = None  # Surface coordinates are already transformed to metres.
             if obs_scale is not None and not pv:
                 # PyVista not available → snappy must apply the scale
                 snappy += f'    "{clean_name}" {{ type triSurfaceMesh; file "{name}"; scale {obs_scale}; }}\n'
@@ -2049,7 +1885,7 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
         write_field("T", "T", "volScalarField", "[0 0 0 1 0 0 0]", inputs.t_atm)
         write_field("alpha.c4", "alpha.c4", "volScalarField", "[0 0 0 0 0 0 0]", 0)
         write_field("rho.c4", "rho.c4", "volScalarField", "[1 -3 0 0 0 0 0]", inputs.rho_charge)
-        write_field("rho.air", "rho.air", "volScalarField", "[1 -3 0 0 0 0 0]", 1.225)
+        write_field("rho.air", "rho.air", "volScalarField", "[1 -3 0 0 0 0 0]", ambient_state(inputs.p_atm, inputs.t_atm).rho)
 
         u_val = "(0 0 0)"
         bc_text_u = get_boundary_block(u_val, is_vector=True)
@@ -2083,22 +1919,28 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
             enable_bal = getattr(inputs, "enable_balancing", False)
             max_cells = getattr(inputs, "dynamic_max_cells", 200000000)
             err_head, err_extra = self._amr_error_estimator_lines(inputs)
-            # Only write maxCells / enableBalancing when they differ from defaults so the generated
-            # dict matches the building3D reference (which omits both keys).
+            # Only write maxCells when it differs from the building3D default.
+            # fvMeshBalance::read defaults balance to yes on a parallel run, and
+            # a missing loadBalance sub-dictionary is the parent dictionary, so
+            # that default still applies. enableBalancing is not a blastFoam key.
+            # balanceInterval is read from this dictionary (fvMeshRefiner::readDict),
+            # not from inside loadBalance.
             optional_keys = ""
             if max_cells != 200000000:
                 optional_keys += f"maxCells       {max_cells};\n"
             if enable_bal:
-                optional_keys += f"enableBalancing {str(enable_bal).lower()};\n"
-                # blastFoam user guide: loadBalance { balance yes; balanceInterval N; }
                 bal_int = getattr(inputs, "balance_interval", None)
                 bi = int(bal_int) if bal_int is not None else 10
                 optional_keys += (
+                    f"balanceInterval {bi};\n"
                     "loadBalance\n{\n"
                     "    balance yes;\n"
-                    f"    balanceInterval {bi};\n"
+                    "    allowableImbalance 0.2;\n"
+                    "    method scotch;\n"
                     "}\n"
                 )
+            else:
+                optional_keys += "loadBalance\n{\n    balance no;\n}\n"
             bu = getattr(inputs, "begin_unrefine", None)
             if bu is not None:
                 optional_keys += f"beginUnrefine   {float(bu)};\n"
@@ -2192,13 +2034,11 @@ dumpLevel      true;
             use_com = False
         else:
             ox, oy, oz = float(init_pt[0]), float(init_pt[1]), float(init_pt[2])
-            # Clamp initiation point to domain interior (partial-charge / ground cases)
-            min_x, min_y, min_z = inputs.min_point
-            max_x, max_y, max_z = inputs.max_point
-            margin = 1e-6
-            ox = max(min_x + margin, min(max_x - margin, ox))
-            oy = max(min_y + margin, min(max_y - margin, oy))
-            oz = max(min_z + margin, min(max_z - margin, oz))
+            # R-014: preserve the physical point. A mesh search point is a separate
+            # concept; moving it must not change user initiation coordinates.
+            if any(not math.isfinite(value) or not lo <= value <= hi
+                   for value, lo, hi in zip((ox, oy, oz), inputs.min_point, inputs.max_point)):
+                raise ValueError("Physical initiation point is outside the effective domain; Initialize is blocked.")
         if use_com:
             initiation_block = f"""        useCOM yes;
         radius {ign_radius:.6g};
@@ -3835,14 +3675,6 @@ if __name__ == "__main__":
         surfaces_block = ""
         if bool(getattr(inputs, "write_surfaces", True)):
             planes = list(getattr(inputs, "surface_planes", ()) or ())
-            if not planes:
-                ox, oy, oz = section_plane_point(
-                    (0.0, 0.0, 1.0),
-                    0.5 * (float(inputs.min_point[2]) + float(inputs.max_point[2])),
-                    inputs.min_point,
-                    inputs.max_point,
-                )
-                planes = [("midXY", ox, oy, oz, 0.0, 0.0, 1.0)]
             patches = []
             if getattr(inputs, "obstacles", None):
                 patches = self._get_obstacle_patch_names(inputs)
@@ -3860,7 +3692,7 @@ if __name__ == "__main__":
                 fields=section_fields,
                 planes=planes,
                 patches=(),
-            )
+            ) if planes else ""
             obstacles_part = ""
             if patches and (obstacle_fields or write_oid or write_arrival):
                 obstacles_part = surfaces_vtk_block(

@@ -26,10 +26,20 @@ from tab_validation import (
     VALIDATION_PLOT_MIN_HEIGHT,
     VALIDATION_TABLE_BAND_HEIGHT,
     TabValidation,
+    impulse_cell_text,
+    peak_cell_text,
 )
 from ui_metrics import ERROR_STATUS_STYLE, INFO_STATUS_STYLE, WARNING_STYLE
-from validation.auto_points import ValidationPoint
+from validation.auto_points import SamplingPlan, ValidationPoint
 from validation.current_run import SOURCE_CURRENT, SOURCE_MANUAL, RunSnapshot
+from validation.session_runs import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    STATUS_INTERRUPTED,
+    SessionRun,
+    archive_results,
+    find_run,
+)
 from validation import remap as remap_engine
 from validation import ufc_hob
 
@@ -66,7 +76,7 @@ class TabValidationTests(unittest.TestCase):
     def test_opens_on_kingery_and_current_run_banner(self):
         tab = self._tab()
         self.assertEqual(tab.combo_mode.currentText(), MODE_KB)
-        self.assertEqual(tab.lbl_source.text(), "Current Run")
+        self.assertEqual(tab.lbl_source.text(), "Session")
         self.assertTrue(tab.radio_auto_points.isChecked())
         self.assertFalse(tab.grp_gauges.isVisible())
         self.assertTrue(tab.grp_sampling.isVisible())
@@ -188,11 +198,13 @@ class TabValidationTests(unittest.TestCase):
 
     def test_manual_banner_and_reset(self):
         tab = self._tab(RunSnapshot(source=SOURCE_CURRENT, case_2d="x"))
-        tab._snapshot = RunSnapshot(source=SOURCE_MANUAL, case_2d="manual")
+        tab._snapshot = RunSnapshot(
+            source=SOURCE_MANUAL, case_2d="manual", extra={"manual_path": "manual", "manual_dim": "2d"}
+        )
         tab._refresh_banner()
-        self.assertEqual(tab.lbl_source.text(), "Manual Result")
+        self.assertEqual(tab.lbl_source.text(), "Folder: manual")
         tab.refresh_current_run(reset_manual=True)
-        self.assertEqual(tab.lbl_source.text(), "Current Run")
+        self.assertEqual(tab.lbl_source.text(), "Session")
 
     def test_mass_prefill_from_snapshot(self):
         tab = self._tab(RunSnapshot(mass_kg=12.5, material_name="C4"))
@@ -504,8 +516,13 @@ class TabValidationTests(unittest.TestCase):
         ids0 = [tab.table.item(r, 0).text() for r in range(tab.table.rowCount())]
         self.assertTrue(ids0)
         self.assertTrue(all(t.startswith("VAL_1D_") for t in ids0))
+        dims = [tab.table.item(r, 1).text() for r in range(tab.table.rowCount())]
+        self.assertTrue(all(d == "1D" for d in dims))
         sources = [tab.table.item(r, 2).text() for r in range(tab.table.rowCount())]
-        self.assertTrue(all(s == "Planned" for s in sources))
+        self.assertTrue(sources)
+        self.assertTrue(all("UFC" in s or "Kingery" in s or "Swisdak" in s for s in sources))
+        self.assertNotIn("Planned", sources)
+        self.assertNotIn("BF", sources)
         self.assertIn("Planned validation points", tab.lbl_status.text())
 
     def test_multidim_selection_overlays_1d_and_2d(self):
@@ -580,6 +597,10 @@ class TabValidationTests(unittest.TestCase):
         self.assertIsNotNone(row_2d)
         self.assertTrue(ev_1d.ok)
         self.assertTrue(ev_2d.ok)
+        self.assertIn("2-7", tab.table.item(row_1d, 2).text())
+        self.assertIn("2-15", tab.table.item(row_2d, 2).text())
+        self.assertEqual(tab.table.item(row_1d, 1).text(), "1D")
+        self.assertEqual(tab.table.item(row_2d, 1).text(), "2D")
         self.assertEqual(tab.table.item(row_1d, 5).text(), fmt(pa_to_kpa(ev_1d.value_si), suffix="kPa"))
         self.assertEqual(tab.table.item(row_2d, 5).text(), fmt(pa_to_kpa(ev_2d.value_si), suffix="kPa"))
         self.assertFalse(wrong_1d.ok)
@@ -744,7 +765,7 @@ class ValidationCacheAndStyleTests(unittest.TestCase):
         tab = self._tab(RunSnapshot(case_1d="caseA", domain_radius_1d=1.0, mass_kg=1.0))
         calls = []
 
-        def fake_compute(_point):
+        def fake_compute(_point, **_kwargs):
             calls.append(1)
             return 1.0, 2.0, "", True
 
@@ -809,6 +830,129 @@ class ValidationCacheAndStyleTests(unittest.TestCase):
             tab._on_mode_changed(MODE_NUMERICAL)
             tab._redraw()
             self.assertEqual(tab.lbl_status.styleSheet(), ERROR_STATUS_STYLE)
+
+    def test_direct_charge_keeps_near_gauges_despite_a_linked_1d_case(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "1d")
+            tgt = os.path.join(td, "2d")
+            os.makedirs(src)
+            os.makedirs(tgt)
+            with open(os.path.join(src, "ggui_remap_handoff.json"), "w", encoding="utf-8") as handle:
+                json.dump({"remap_radius_m": 1.0, "handoff_radius_m": 0.9}, handle)
+            with open(os.path.join(tgt, "case_2d.json"), "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "initialization_source": "Direct Charge",
+                        "remap_region": {},
+                        "mapping": {"case_path": src, "mapped_radius": 1.0},
+                    },
+                    handle,
+                )
+            tab = self._tab(
+                RunSnapshot(
+                    live_mode="2d",
+                    case_1d=src,
+                    case_2d=tgt,
+                    mapping_source_2d=src,
+                    mapped_radius=1.0,
+                    initialization_source_2d="From 1D",
+                    mass_kg=1.0,
+                    hob_m=0.5,
+                    domain_radius_2d=2.0,
+                    domain_height_2d=1.0,
+                    domain_cell_2d=0.01,
+                    p_atm=101325.0,
+                )
+            )
+            self.assertIsNone(tab._remap_receive_2d())
+            near = ValidationPoint(
+                point_id="near",
+                dim="2d",
+                index=0,
+                range_m=0.20,
+                x=0.20,
+                y=0.5,
+                z=0.0,
+            )
+            far = ValidationPoint(
+                point_id="far",
+                dim="2d",
+                index=1,
+                range_m=1.50,
+                x=1.50,
+                y=0.5,
+                z=0.0,
+            )
+            tab._auto_plans = [
+                SamplingPlan(
+                    dim="2d",
+                    burst_master="spherical",
+                    figure="",
+                    mass_kg=1.0,
+                    charge_center=(0.0, 0.5, 0.0),
+                    r_min=0.2,
+                    r_max=2.0,
+                    z_min=0.2,
+                    z_max=2.0,
+                    n_points=2,
+                    line_kind="horizontal",
+                    line_z=0.5,
+                    points=(near, far),
+                    function_object="validationGauges2d",
+                    data_source="test",
+                )
+            ]
+            tab.combo_mode.setCurrentText(MODE_KB)
+            tab._draw_kb()
+            labels = [
+                tab.table.item(row, 0).text()
+                for row in range(tab.table.rowCount())
+                if tab.table.item(row, 0) is not None
+            ]
+            self.assertIn("near", labels)
+            self.assertIn("far", labels)
+
+    def test_remap_case_still_uses_its_own_handoff_radius(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "1d")
+            tgt = os.path.join(td, "2d")
+            os.makedirs(src)
+            os.makedirs(tgt)
+            with open(os.path.join(src, "ggui_remap_handoff.json"), "w", encoding="utf-8") as handle:
+                json.dump({"remap_radius_m": 1.0}, handle)
+            with open(os.path.join(tgt, "case_2d.json"), "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "initialization_source": "From 1D",
+                        "remap_handoff": {"remap_radius_m": 0.6},
+                    },
+                    handle,
+                )
+            tab = self._tab(
+                RunSnapshot(
+                    case_2d=tgt,
+                    case_1d=src,
+                    mapping_source_2d=src,
+                    domain_cell_2d=0.01,
+                )
+            )
+            self.assertAlmostEqual(tab._remap_receive_2d(), 0.6)
+
+    def test_direct_charge_without_a_case_file_ignores_the_open_1d_case(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "1d")
+            os.makedirs(src)
+            with open(os.path.join(src, "ggui_remap_handoff.json"), "w", encoding="utf-8") as handle:
+                json.dump({"remap_radius_m": 1.0}, handle)
+            tab = self._tab(
+                RunSnapshot(
+                    live_mode="2d",
+                    case_1d=src,
+                    initialization_source_2d="Direct Charge",
+                    mapped_radius=1.0,
+                )
+            )
+            self.assertIsNone(tab._remap_receive_2d())
 
     def test_remap_graph_is_sorted_clipped_and_cached(self):
         with tempfile.TemporaryDirectory() as td:
@@ -887,6 +1031,157 @@ class ValidationCacheAndStyleTests(unittest.TestCase):
                 self.assertEqual(len(loads), after_density)
             finally:
                 remap_engine.load_physical_radial_profile = original
+
+
+class SessionRunValidationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def _tab(self, snapshot=None, gauges=None, probes2=None, probes3=None):
+        return TabValidationTests._tab(self, snapshot, gauges, probes2, probes3)
+
+    def test_session_keeps_distinct_1d_and_2d_runs(self):
+        runs = (
+            SessionRun(
+                run_id="a",
+                sequence=1,
+                dimension="1d",
+                case_dir="case-1d",
+                status=STATUS_COMPLETED,
+                mass_kg=1.0,
+                material_name="TNT",
+                domain_radius=1.0,
+                cell_size=0.05,
+                p_atm=101325.0,
+            ),
+            SessionRun(
+                run_id="b",
+                sequence=1,
+                dimension="2d",
+                case_dir="case-2d",
+                status=STATUS_COMPLETED,
+                mass_kg=2.0,
+                material_name="C4",
+                domain_radius=1.5,
+                domain_height=1.2,
+                hob_m=0.0,
+                cell_size=0.05,
+                p_atm=101325.0,
+                initialization_source="Direct Charge",
+            ),
+            SessionRun(
+                run_id="c",
+                sequence=2,
+                dimension="1d",
+                case_dir="case-1d-b",
+                status=STATUS_INTERRUPTED,
+                mass_kg=1.0,
+                material_name="TNT",
+                domain_radius=1.0,
+                cell_size=0.05,
+                p_atm=101325.0,
+            ),
+        )
+        tab = self._tab(RunSnapshot(source=SOURCE_CURRENT, session_runs=runs, mass_kg=9.0, material_name="PETN"))
+        self.assertEqual(tab.lbl_source.text(), "Session (3 runs)")
+        self.assertEqual(tab.list_runs.count(), 3)
+        labels = [tab.list_runs.item(i).text() for i in range(3)]
+        self.assertTrue(any(text.startswith("1D run 1") and "TNT" in text for text in labels))
+        self.assertTrue(any(text.startswith("2D run 1") and "C4" in text for text in labels))
+        self.assertTrue(any(text.startswith("1D run 2") for text in labels))
+        self.assertNotIn("PETN", " ".join(labels))
+        plans = tab._collect_auto_plans()
+        plan_labels = {plan.extra.get("run_label") for plan in plans}
+        self.assertTrue(any(str(label).startswith("1D run 1") for label in plan_labels))
+        self.assertTrue(any(str(label).startswith("2D run 1") for label in plan_labels))
+        self.assertTrue(any(str(label).startswith("1D run 2") for label in plan_labels))
+        self.assertNotEqual(tab.edit_cw_type.text(), "PETN")
+        tab.list_runs.item(0).setCheckState(Qt.Unchecked)
+        tab._auto_plans = []
+        remaining = {plan.extra.get("run_id") for plan in tab._collect_auto_plans()}
+        self.assertNotIn("a", remaining)
+        self.assertIn("b", remaining)
+
+    def test_folder_source_does_not_include_session_runs(self):
+        runs = (
+            SessionRun(
+                run_id="a",
+                sequence=1,
+                dimension="1d",
+                case_dir="case-1d",
+                status=STATUS_COMPLETED,
+                mass_kg=1.0,
+                domain_radius=1.0,
+            ),
+        )
+        tab = self._tab(RunSnapshot(source=SOURCE_CURRENT, session_runs=runs))
+        tab._snapshot = RunSnapshot(
+            source=SOURCE_MANUAL,
+            case_2d="folder-case",
+            extra={"manual_dim": "2d", "manual_path": "folder-case"},
+            domain_radius_2d=1.0,
+            domain_height_2d=1.0,
+            mass_kg=4.0,
+            material_name="ANFO",
+        )
+        tab._auto_plans = []
+        tab._refresh_banner()
+        tab._sync_run_list()
+        self.assertEqual(tab.lbl_source.text(), "Folder: folder-case")
+        self.assertFalse(tab.list_runs.isVisible())
+        self.assertEqual(tab.list_runs.count(), 0)
+        plans = tab._collect_auto_plans()
+        self.assertTrue(plans)
+        self.assertTrue(all(plan.extra.get("run_id") == "folder" for plan in plans))
+        self.assertNotIn("case-1d", {plan.extra.get("case_dir") for plan in plans})
+
+    def test_incomplete_positive_phase_impulse_is_labeled_truncated(self):
+        incomplete = "Positive phase is incomplete; UFC/KB comparison is N/A."
+        early = "Run did not reach configured endTime; UFC/KB comparison is N/A."
+        self.assertEqual(impulse_cell_text(False, incomplete, "538.9 kPa·ms"), "truncated")
+        self.assertEqual(impulse_cell_text(False, early, "226.2 kPa·ms", truncated=False), "226.2 kPa·ms")
+        self.assertEqual(impulse_cell_text(False, early, "N/A", truncated=True), "truncated")
+        self.assertEqual(impulse_cell_text(False, "Interrupted. Impulse is truncated.", "12 kPa·ms"), "truncated")
+        self.assertEqual(impulse_cell_text(True, "", "226.2 kPa·ms"), "226.2 kPa·ms")
+        self.assertEqual(impulse_cell_text(False, "Probe location does not match.", "N/A"), "N/A")
+        self.assertEqual(
+            peak_cell_text(comparable=False, observed_max=True, formatted="29.9 kPa"),
+            "29.9 kPa (observed max)",
+        )
+        self.assertEqual(
+            peak_cell_text(comparable=True, observed_max=False, formatted="29.9 kPa"),
+            "29.9 kPa",
+        )
+
+    def test_run_label_does_not_duplicate_status(self):
+        run = SessionRun(
+            run_id="x",
+            sequence=1,
+            dimension="1d",
+            case_dir="case-1d",
+            status=STATUS_FAILED,
+            mass_kg=1.0,
+            material_name="TNT",
+        )
+        self.assertEqual(run.label(), "1D run 1 — TNT, 1 kg")
+        self.assertEqual(run.list_label(), "1D run 1 — TNT, 1 kg [failed]")
+        self.assertEqual(run.list_label().lower().count("failed"), 1)
+
+    def test_archive_keeps_a_copy_before_reuse(self):
+        with tempfile.TemporaryDirectory() as root:
+            case = os.path.join(root, "case")
+            os.makedirs(os.path.join(case, "postProcessing", "probes"))
+            with open(os.path.join(case, "postProcessing", "probes", "p"), "w", encoding="utf-8") as handle:
+                handle.write("probe\n")
+            with open(os.path.join(case, "log.blastFoam"), "w", encoding="utf-8") as handle:
+                handle.write("log\n")
+            archived = archive_results(case)
+            self.assertTrue(archived)
+            self.assertTrue(os.path.isfile(os.path.join(archived, "postProcessing", "probes", "p")))
+            self.assertTrue(os.path.isfile(os.path.join(case, "postProcessing", "probes", "p")))
+            run = SessionRun(run_id="a", sequence=1, dimension="1d", case_dir=archived, status=STATUS_COMPLETED)
+            self.assertEqual(find_run((run,), archived).run_id, "a")
 
 
 if __name__ == "__main__":

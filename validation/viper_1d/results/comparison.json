@@ -1,0 +1,690 @@
+{
+  "exe": "C:\\Program Files\\viperblast_1.31\\viperblast.exe",
+  "base_vip": "C:\\Users\\migun\\Desktop\\GGUI\\_ig_plan_scratch\\phase_d\\viper\\tnt_1kg_viper_ig_near\\model.vip",
+  "specs": [
+    {
+      "id": "ig_1kg_r1",
+      "fair": true,
+      "source": "1.json",
+      "title": "Ideal-gas burst, 1 kg, domain 1 m",
+      "note": "VIPER 1D method 1 is the ideal-gas solver (manual example 7). GGUI uses IG_ISOTHERMAL_BURST with the same mass, density and specific energy.",
+      "params": {
+        "atmosp_od": 101325,
+        "atmost_od": 288,
+        "cellsize_od": 0.001,
+        "cfl_od": 0.5,
+        "charge_density_od": 1600,
+        "charge_energy_od": 4520000,
+        "charge_mass_od": 1,
+        "composition_od": 0,
+        "domain_radius_od": 1,
+        "jwl_od_Temperature_Acoefficient": 0,
+        "jwl_od_Temperature_Bcoefficient": 1613.75,
+        "jwl_od_Temperature_Ccoefficient": 0,
+        "jwl_od_Temperature_polynomial_case": 2,
+        "jwl_od_a1": 371200000000,
+        "jwl_od_a2": 3231000064,
+        "jwl_od_abefact": 1,
+        "jwl_od_abetime": 1,
+        "jwl_od_br": 9.999999974752427e-07,
+        "jwl_od_br_min": 9.999999974752427e-07,
+        "jwl_od_dcj": 6930,
+        "jwl_od_dcj_min": 6930,
+        "jwl_od_e0": 5400000,
+        "jwl_od_gub": 1.399999976158142,
+        "jwl_od_omega": 0.30000001192092896,
+        "jwl_od_pcj": 20999999488,
+        "jwl_od_propagationtype": 0,
+        "jwl_od_r1": 4.150000095367432,
+        "jwl_od_r2": 0.949999988079071,
+        "jwl_od_rho": 1540,
+        "jwl_od_vapourflag": 0,
+        "jwlflag_od": 0,
+        "method_od": 1
+      },
+      "gauges": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "ggui_source": "IG_ISOTHERMAL_BURST",
+      "remap": false
+    },
+    {
+      "id": "ig_8kg_r1",
+      "fair": true,
+      "source": "1.json with charge_mass_od=8",
+      "title": "Ideal-gas burst, 8 kg, domain 1 m",
+      "note": "Same composition and atmosphere as 1.json. Only the charge mass changes, so the scaled-distance regime changes.",
+      "params": {
+        "atmosp_od": 101325,
+        "atmost_od": 288,
+        "cellsize_od": 0.001,
+        "cfl_od": 0.5,
+        "charge_density_od": 1600,
+        "charge_energy_od": 4520000,
+        "charge_mass_od": 8.0,
+        "composition_od": 0,
+        "domain_radius_od": 1,
+        "jwl_od_Temperature_Acoefficient": 0,
+        "jwl_od_Temperature_Bcoefficient": 1613.75,
+        "jwl_od_Temperature_Ccoefficient": 0,
+        "jwl_od_Temperature_polynomial_case": 2,
+        "jwl_od_a1": 371200000000,
+        "jwl_od_a2": 3231000064,
+        "jwl_od_abefact": 1,
+        "jwl_od_abetime": 1,
+        "jwl_od_br": 9.999999974752427e-07,
+        "jwl_od_br_min": 9.999999974752427e-07,
+        "jwl_od_dcj": 6930,
+        "jwl_od_dcj_min": 6930,
+        "jwl_od_e0": 5400000,
+        "jwl_od_gub": 1.399999976158142,
+        "jwl_od_omega": 0.30000001192092896,
+        "jwl_od_pcj": 20999999488,
+        "jwl_od_propagationtype": 0,
+        "jwl_od_r1": 4.150000095367432,
+        "jwl_od_r2": 0.949999988079071,
+        "jwl_od_rho": 1540,
+        "jwl_od_vapourflag": 0,
+        "jwlflag_od": 0,
+        "method_od": 1
+      },
+      "gauges": [
+        0.3,
+        0.55,
+        0.8
+      ],
+      "ggui_source": "IG_ISOTHERMAL_BURST",
+      "remap": false
+    },
+    {
+      "id": "ig_comp1_r2",
+      "fair": true,
+      "source": "2.json",
+      "title": "Ideal-gas burst, second composition, domain 2 m",
+      "note": "VIPER method 1 again. Density 1580 kg/m3 and energy 6.06e6 J/kg are the burst inputs. The JWL block in 2.json is not the active EOS for method 1.",
+      "params": {
+        "atmosp_od": 101325,
+        "atmost_od": 288,
+        "cellsize_od": 0.001,
+        "cfl_od": 0.5,
+        "charge_density_od": 1580,
+        "charge_energy_od": 6060000,
+        "charge_mass_od": 1,
+        "composition_od": 1,
+        "domain_radius_od": 2,
+        "jwl_od_Temperature_Acoefficient": 0,
+        "jwl_od_Temperature_Bcoefficient": 1582.5699462890625,
+        "jwl_od_Temperature_Ccoefficient": 0,
+        "jwl_od_Temperature_polynomial_case": 2,
+        "jwl_od_a1": 774054019072,
+        "jwl_od_a2": 8677000192,
+        "jwl_od_abefact": 1,
+        "jwl_od_abetime": 1,
+        "jwl_od_br": 9.999999974752427e-07,
+        "jwl_od_br_min": 9.999999974752427e-07,
+        "jwl_od_dcj": 7900,
+        "jwl_od_dcj_min": 7900,
+        "jwl_od_e0": 5900000,
+        "jwl_od_gub": 1.399999976158142,
+        "jwl_od_omega": 0.2840000092983246,
+        "jwl_od_pcj": 24000000000,
+        "jwl_od_propagationtype": 0,
+        "jwl_od_r1": 4.836999893188477,
+        "jwl_od_r2": 1.0740000009536743,
+        "jwl_od_rho": 1590,
+        "jwl_od_vapourflag": 0,
+        "jwlflag_od": 0,
+        "method_od": 1
+      },
+      "gauges": [
+        0.4,
+        0.8,
+        1.4
+      ],
+      "ggui_source": "IG_ISOTHERMAL_BURST",
+      "remap": false
+    },
+    {
+      "id": "jwl_tnt_r1",
+      "fair": false,
+      "source": "Example07 Kingery JWLr01dr01.vip, mass set to 1 kg, domain 1 m, dx 1 mm",
+      "title": "TNT JWL, 1 kg, domain 1 m (initiation models differ)",
+      "note": "VIPER method 2 from the installed LLNL TNT example (composition 10, rho 1630 kg/m3, e0 4.29448e6 J/kg, A/B/R/omega matching the GGUI TNT table). Not a fair scored error: VIPER detonation velocity is 6930 m/s with afterburn factor 1 and afterburn time 1 s; GGUI initiation velocity is the generator's fixed 7850 m/s with a pressure-based reaction rate. Desktop 3.json (composition 0, rho 1540, e0 5.4e6, method 2) did not produce a physical history: the time column stayed at 1e9 s and the gauges read vacuum.",
+      "params": {
+        "atmosp_od": 101325.0,
+        "atmost_od": 288.0,
+        "cellsize_od": 0.001,
+        "cfl_od": 0.5,
+        "charge_density_od": 1630.0,
+        "charge_energy_od": 4294480.0,
+        "charge_mass_od": 1.0,
+        "composition_od": 10,
+        "domain_radius_od": 1.0,
+        "jwl_od_a1": 371200000000.0,
+        "jwl_od_a2": 3231000064.0,
+        "jwl_od_r1": 4.15,
+        "jwl_od_r2": 0.95,
+        "jwl_od_omega": 0.3,
+        "jwl_od_e0": 4294480.0,
+        "jwl_od_rho": 1630.0,
+        "jwl_od_dcj": 6930.0,
+        "jwl_od_pcj": 21000000000.0,
+        "jwl_od_abefact": 1.0,
+        "jwl_od_abetime": 1.0,
+        "method_od": 2,
+        "jwlflag_od": 0
+      },
+      "gauges": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "ggui_source": "JWL_DETONATION",
+      "remap": false
+    }
+  ],
+  "viper": [
+    {
+      "ok": true,
+      "wall_s": 1.7,
+      "th_1d_p": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\cases\\ig_1kg_r1\\viper\\viper1d_th_overpressure.txt",
+      "summary": "Viper Blast v1.31.0 \nDate (day, month, year) & time: 3 10 2026 13:22:47\n1D Simulation \n  Method 1\n  Domain radius is 1.000000 divided into 1000 cells\n  Left  boundary: reflecting (spherical symmetry)\n  Right boundary: terminating\n  cell size:               0.001000 \n  CFL coefficient:         0.500000\n  Atmospheric pressure:    101325.000000\n  Atmospheric temperature: 288.000000\n",
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "wall_s": 1.5,
+      "th_1d_p": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\cases\\ig_8kg_r1\\viper\\viper1d_th_overpressure.txt",
+      "summary": "Viper Blast v1.31.0 \nDate (day, month, year) & time: 3 10 2026 13:23:10\n1D Simulation \n  Method 1\n  Domain radius is 1.000000 divided into 1000 cells\n  Left  boundary: reflecting (spherical symmetry)\n  Right boundary: terminating\n  cell size:               0.001000 \n  CFL coefficient:         0.500000\n  Atmospheric pressure:    101325.000000\n  Atmospheric temperature: 288.000000\n",
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "wall_s": 5.7,
+      "th_1d_p": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\cases\\ig_comp1_r2\\viper\\viper1d_th_overpressure.txt",
+      "summary": "Viper Blast v1.31.0 \nDate (day, month, year) & time: 3 10 2026 13:23:21\n1D Simulation \n  Method 1\n  Domain radius is 2.000000 divided into 2000 cells\n  Left  boundary: reflecting (spherical symmetry)\n  Right boundary: terminating\n  cell size:               0.001000 \n  CFL coefficient:         0.500000\n  Atmospheric pressure:    101325.000000\n  Atmospheric temperature: 288.000000\n",
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "wall_s": 3.81,
+      "th_1d_p": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\cases\\jwl_tnt_r1\\viper\\viper1d_th_overpressure.txt",
+      "summary": "Viper Blast v1.31.0 \nDate (day, month, year) & time: 3 10 2026 13:36:33\n1D Simulation \n  Method 2\n  Domain radius is 1.000000 divided into 1000 cells\n  Left  boundary: reflecting (spherical symmetry)\n  Right boundary: terminating\n  cell size:               0.001000 \n  CFL coefficient:         0.500000\n  Atmospheric pressure:    101325.000000\n  Atmospheric temperature: 288.000000\n",
+      "returncode": 0
+    }
+  ],
+  "ggui": [
+    {
+      "ok": true,
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\ViperCmp_ig_1kg_r1_20261003_132248",
+      "wall_s": 19.4,
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\ViperCmp_ig_8kg_r1_20261003_132312",
+      "wall_s": 8.4,
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\ViperCmp_ig_comp1_r2_20261003_132326",
+      "wall_s": 177.0,
+      "returncode": 0
+    },
+    {
+      "ok": true,
+      "case_dir": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\ViperCmp_jwl_tnt_r1_20261003_133636",
+      "wall_s": 31.5,
+      "returncode": 0
+    }
+  ],
+  "compared": [
+    {
+      "rows": [
+        {
+          "radius_m": 0.25,
+          "ggui_probe_radius_m": 0.2500003069230916,
+          "viper": {
+            "arrival_s": 5.646423e-05,
+            "peak_pa": 7668766.0,
+            "impulse_pas": 134.25498438967693,
+            "duration_s": 0.000134823856046261,
+            "duration_note": "closed",
+            "t_end_s": 0.00050233
+          },
+          "ggui": {
+            "arrival_s": 5.62321e-05,
+            "peak_pa": 8222465.0,
+            "impulse_pas": 121.69674265210003,
+            "duration_s": 0.00012065867808988762,
+            "duration_note": "closed",
+            "t_end_s": 0.000534135
+          },
+          "d_arrival_s": -2.321300000000028e-07,
+          "pct_arrival": -0.4111098300641004,
+          "d_peak_pa": 553699.0,
+          "pct_peak": 7.2201837948895555,
+          "d_impulse": -12.558241737576907,
+          "pct_impulse": -9.354022716301122,
+          "d_duration_s": -1.416517795637339e-05,
+          "pct_duration": -10.506432890862436
+        },
+        {
+          "radius_m": 0.5,
+          "ggui_probe_radius_m": 0.49999962579142,
+          "viper": {
+            "arrival_s": 0.0001615235,
+            "peak_pa": 3964258.0,
+            "impulse_pas": 132.66138253650126,
+            "duration_s": 5.9109070760418446e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.00050233
+          },
+          "ggui": {
+            "arrival_s": 0.000161305,
+            "peak_pa": 4404555.0,
+            "impulse_pas": 130.56904589700002,
+            "duration_s": 6.643430416499986e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.000534135
+          },
+          "d_arrival_s": -2.185000000000251e-07,
+          "pct_arrival": -0.13527443375114154,
+          "d_peak_pa": 440297.0,
+          "pct_peak": 11.106668637611376,
+          "d_impulse": -2.092336639501241,
+          "pct_impulse": -1.5772009905938849,
+          "d_duration_s": 7.325233404581417e-06,
+          "pct_duration": 12.3927399134257
+        },
+        {
+          "radius_m": 0.75,
+          "ggui_probe_radius_m": 0.7499998710733222,
+          "viper": {
+            "arrival_s": 0.0003059797,
+            "peak_pa": 2020849.0,
+            "impulse_pas": 141.63956381248826,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.00050233
+          },
+          "ggui": {
+            "arrival_s": 0.000307118,
+            "peak_pa": 1943405.0,
+            "impulse_pas": 133.47567356399998,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.000534135
+          },
+          "d_arrival_s": 1.1383000000000226e-06,
+          "pct_arrival": 0.3720181436873174,
+          "d_peak_pa": -77444.0,
+          "pct_peak": -3.8322507025512547,
+          "d_impulse": -8.163890248488286,
+          "pct_impulse": -5.763848764245123,
+          "d_duration_s": null,
+          "pct_duration": null
+        }
+      ]
+    },
+    {
+      "rows": [
+        {
+          "radius_m": 0.3,
+          "ggui_probe_radius_m": 0.29999958402804494,
+          "viper": {
+            "arrival_s": 4.860113e-05,
+            "peak_pa": 10975140.0,
+            "impulse_pas": 839.344710585363,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.0003225194
+          },
+          "ggui": {
+            "arrival_s": 4.77452e-05,
+            "peak_pa": 12408075.0,
+            "impulse_pas": 789.9615128943001,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.000327711
+          },
+          "d_arrival_s": -8.559300000000018e-07,
+          "pct_arrival": -1.761131891377838,
+          "d_peak_pa": 1432935.0,
+          "pct_peak": 13.056188804880849,
+          "d_impulse": -49.383197691062946,
+          "pct_impulse": -5.8835418950365295,
+          "d_duration_s": null,
+          "pct_duration": null
+        },
+        {
+          "radius_m": 0.55,
+          "ggui_probe_radius_m": 0.5499998909511165,
+          "viper": {
+            "arrival_s": 0.0001320103,
+            "peak_pa": 7323620.0,
+            "impulse_pas": 239.31938431575074,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.0003225194
+          },
+          "ggui": {
+            "arrival_s": 0.000129703,
+            "peak_pa": 9015325.0,
+            "impulse_pas": 232.25606139600004,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.000327711
+          },
+          "d_arrival_s": -2.3072999999999974e-06,
+          "pct_arrival": -1.7478181626736682,
+          "d_peak_pa": 1691705.0,
+          "pct_peak": 23.099300619092745,
+          "d_impulse": -7.0633229197507035,
+          "pct_impulse": -2.9514211479131878,
+          "d_duration_s": null,
+          "pct_duration": null
+        },
+        {
+          "radius_m": 0.8,
+          "ggui_probe_radius_m": 0.800000259515583,
+          "viper": {
+            "arrival_s": 0.0002317178,
+            "peak_pa": 5228759.0,
+            "impulse_pas": 230.96793331229026,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.0003225194
+          },
+          "ggui": {
+            "arrival_s": 0.000228644,
+            "peak_pa": 6079045.0,
+            "impulse_pas": 231.93632202650008,
+            "duration_s": 6.61938843441467e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.000327711
+          },
+          "d_arrival_s": -3.0738000000000043e-06,
+          "pct_arrival": -1.3265273535308917,
+          "d_peak_pa": 850286.0,
+          "pct_peak": 16.2617171684524,
+          "d_impulse": 0.9683887142098229,
+          "pct_impulse": 0.4192740958981829,
+          "d_duration_s": null,
+          "pct_duration": null
+        }
+      ]
+    },
+    {
+      "rows": [
+        {
+          "radius_m": 0.4,
+          "ggui_probe_radius_m": 0.4000000989371003,
+          "viper": {
+            "arrival_s": 9.97917e-05,
+            "peak_pa": 6868780.0,
+            "impulse_pas": 134.1813425320747,
+            "duration_s": 7.350214396735993e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.001735399
+          },
+          "ggui": {
+            "arrival_s": 9.98948e-05,
+            "peak_pa": 8408695.0,
+            "impulse_pas": 130.05108790050002,
+            "duration_s": 3.3566993451549605e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.00182706
+          },
+          "d_arrival_s": 1.0310000000000245e-07,
+          "pct_arrival": 0.10331520557321144,
+          "d_peak_pa": 1539915.0,
+          "pct_peak": 22.41904675939541,
+          "d_impulse": -4.130254631574672,
+          "pct_impulse": -3.0781139565564986,
+          "d_duration_s": -3.993515051581032e-05,
+          "pct_duration": -54.33195327410356
+        },
+        {
+          "radius_m": 0.8,
+          "ggui_probe_radius_m": 0.800000259515583,
+          "viper": {
+            "arrival_s": 0.0002960617,
+            "peak_pa": 2328200.0,
+            "impulse_pas": 180.730106081844,
+            "duration_s": 0.0005677259005656278,
+            "duration_note": "closed",
+            "t_end_s": 0.001735399
+          },
+          "ggui": {
+            "arrival_s": 0.000299222,
+            "peak_pa": 2301655.0,
+            "impulse_pas": 168.75415569349997,
+            "duration_s": 0.0006583236000000001,
+            "duration_note": "closed",
+            "t_end_s": 0.00182706
+          },
+          "d_arrival_s": 3.160299999999984e-06,
+          "pct_arrival": 1.067446414041392,
+          "d_peak_pa": -26545.0,
+          "pct_peak": -1.1401511897603298,
+          "d_impulse": -11.975950388344046,
+          "pct_impulse": -6.626428019093128,
+          "d_duration_s": 9.059769943437239e-05,
+          "pct_duration": 15.958000039122666
+        },
+        {
+          "radius_m": 1.4,
+          "ggui_probe_radius_m": 1.4000032256877126,
+          "viper": {
+            "arrival_s": 0.0008483841,
+            "peak_pa": 546290.7,
+            "impulse_pas": 110.48437885260134,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.001735399
+          },
+          "ggui": {
+            "arrival_s": 0.00088378,
+            "peak_pa": 510469.0,
+            "impulse_pas": 101.021271448,
+            "duration_s": 0.00087572,
+            "duration_note": "closed",
+            "t_end_s": 0.00182706
+          },
+          "d_arrival_s": 3.5395900000000004e-05,
+          "pct_arrival": 4.172155041566668,
+          "d_peak_pa": -35821.69999999995,
+          "pct_peak": -6.557259715385958,
+          "d_impulse": -9.463107404601345,
+          "pct_impulse": -8.565108934744703,
+          "d_duration_s": null,
+          "pct_duration": null
+        }
+      ]
+    },
+    {
+      "rows": [
+        {
+          "radius_m": 0.25,
+          "ggui_probe_radius_m": 0.2500003069230916,
+          "viper": {
+            "arrival_s": 4.874022e-05,
+            "peak_pa": 10677730.0,
+            "impulse_pas": 138.01770364310613,
+            "duration_s": 0.00016492113918340135,
+            "duration_note": "closed",
+            "t_end_s": 0.0005093229
+          },
+          "ggui": {
+            "arrival_s": 3.51591e-05,
+            "peak_pa": 20103575.0,
+            "impulse_pas": 216.28322718409996,
+            "duration_s": 0.00015097530462427746,
+            "duration_note": "closed",
+            "t_end_s": 0.000371748
+          },
+          "d_arrival_s": -1.3581119999999999e-05,
+          "pct_arrival": -27.864297699107635,
+          "d_peak_pa": 9425845.0,
+          "pct_peak": 88.2757383825963,
+          "d_impulse": 78.26552354099383,
+          "pct_impulse": 56.70687272364506,
+          "d_duration_s": -1.3945834559123891e-05,
+          "pct_duration": -8.456062472146375
+        },
+        {
+          "radius_m": 0.5,
+          "ggui_probe_radius_m": 0.49999962579142,
+          "viper": {
+            "arrival_s": 0.0001497292,
+            "peak_pa": 3642090.0,
+            "impulse_pas": 138.63125463474006,
+            "duration_s": 6.798161317774377e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.0005093229
+          },
+          "ggui": {
+            "arrival_s": 0.000106401,
+            "peak_pa": 7966735.0,
+            "impulse_pas": 195.0293773875,
+            "duration_s": 4.943667035410104e-05,
+            "duration_note": "closed",
+            "t_end_s": 0.000371748
+          },
+          "d_arrival_s": -4.332819999999999e-05,
+          "pct_arrival": -28.937708877092778,
+          "d_peak_pa": 4324645.0,
+          "pct_peak": 118.74075050314518,
+          "d_impulse": 56.398122752759946,
+          "pct_impulse": 40.68211234281577,
+          "d_duration_s": -1.854494282364273e-05,
+          "pct_duration": -27.27935092560305
+        },
+        {
+          "radius_m": 0.75,
+          "ggui_probe_radius_m": 0.7499998710733222,
+          "viper": {
+            "arrival_s": 0.000303803,
+            "peak_pa": 1762643.0,
+            "impulse_pas": 142.29435140924892,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.0005093229
+          },
+          "ggui": {
+            "arrival_s": 0.00021561,
+            "peak_pa": 3662405.0,
+            "impulse_pas": 194.37537212349994,
+            "duration_s": null,
+            "duration_note": "open at stop",
+            "t_end_s": 0.000371748
+          },
+          "d_arrival_s": -8.8193e-05,
+          "pct_arrival": -29.029667251475463,
+          "d_peak_pa": 1899762.0,
+          "pct_peak": 107.77917025739188,
+          "d_impulse": 52.081020714251025,
+          "pct_impulse": 36.600905235136295,
+          "d_duration_s": null,
+          "pct_duration": null
+        }
+      ]
+    }
+  ],
+  "remap": {
+    "viper_meta": {
+      "tt_1d": 0.0004932244899215084,
+      "domain_m": 0.99,
+      "dx_m": 0.001,
+      "n_cells": 990,
+      "method_od": 1,
+      "remap_mass_kg": 1.0,
+      "has_1d_remapdata": 1,
+      "fields": [
+        "r1d_UA",
+        "r1d_UB",
+        "r1d_UC"
+      ]
+    },
+    "ggui_time_s": 0.000526586,
+    "viper_shock_m": 0.9865,
+    "ggui_shock_m": 0.9978020827942209,
+    "fields": {
+      "p": {
+        "max_abs": 1086582.7794390016,
+        "max_rel_to_viper_peak": 0.594129233154839,
+        "at_radius": {
+          "0.2": {
+            "viper": 3753.090218422979,
+            "ggui": 935.255535586822
+          },
+          "0.4": {
+            "viper": 9477.416034559239,
+            "ggui": 928.179810177359
+          },
+          "0.6": {
+            "viper": 18508.38956634762,
+            "ggui": 70938.99142020736
+          },
+          "0.8": {
+            "viper": 466195.67110604246,
+            "ggui": 324439.7001654073
+          }
+        }
+      },
+      "rho": {
+        "max_abs": 2.5606596194125815,
+        "max_rel_to_viper_peak": 0.5319360876761497,
+        "at_radius": {
+          "0.2": {
+            "viper": 0.05797745190257888,
+            "ggui": 0.03645649517590424
+          },
+          "0.4": {
+            "viper": 0.05577668498663212,
+            "ggui": 0.03603182494490828
+          },
+          "0.6": {
+            "viper": 0.05362970760720263,
+            "ggui": 0.2758674283095074
+          },
+          "0.8": {
+            "viper": 0.9014569114207451,
+            "ggui": 0.802743940078563
+          }
+        }
+      },
+      "U": {
+        "max_abs": 3293.7677774412964,
+        "max_rel_to_viper_peak": 0.8344034699281845,
+        "at_radius": {
+          "0.2": {
+            "viper": 24.168136946026703,
+            "ggui": 387.71927703260405
+          },
+          "0.4": {
+            "viper": 46.71830894184123,
+            "ggui": 763.6352900524515
+          },
+          "0.6": {
+            "viper": 67.41275044524289,
+            "ggui": 21.127802707435194
+          },
+          "0.8": {
+            "viper": 463.7360088929797,
+            "ggui": 379.46574855079376
+          }
+        }
+      },
+      "e_from_p_rho_gamma_1_4": {
+        "max_abs_j_per_kg": 745933.1597427193,
+        "note": "Derived. Neither remap file is treated as storing this energy directly."
+      }
+    },
+    "plot": "C:\\Users\\migun\\Desktop\\GGUI\\validation\\viper_1d\\results\\plots\\remap_profiles.png"
+  }
+}
