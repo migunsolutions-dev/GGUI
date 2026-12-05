@@ -845,6 +845,8 @@ def _velocity_type(preset: Any) -> str:
     lowered = text.lower()
     if not lowered:
         return ""
+    if "transmitt" in lowered or lowered == "inletoutlet":
+        return "inletOutlet"
     if lowered in ("open", "zerogradient") or "transmissive" in lowered:
         return "zeroGradient"
     if lowered == "symmetry":
@@ -872,8 +874,11 @@ def expected_charge_selector(plan: RunPlan, row: PlanRow) -> str:
         return "hemisphericalMassToCell"
     if shape.startswith("cyl"):
         return "cylindericalMassToCell" if refined else "cylinderToCell"
+    if plan.stage == "3D" and shape.startswith("sph"):
+        # A fixed mesh writes sphereToCell. Runtime refinement writes the mass selector.
+        return "sphericalMassToCell" if refined else "sphereToCell"
     if plan.stage == "3D":
-        return "sphericalMassToCell" if shape.startswith("sph") else ""
+        return ""
     return "sphericalMassToCell" if refined else "sphereToCell"
 
 

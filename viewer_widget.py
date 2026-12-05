@@ -98,6 +98,9 @@ class BlastViewerWidget(QWidget):
         self._show_probes = False
         self._probes_data: List[tuple] = []
         self.axisymmetric_mirror = False
+        self.selected_surface = "maxX"
+        self.surface_loads_active = True
+        self.surface_scalar_title = "Peak reflected overpressure [kPa]"
 
         # Patch names that form the outer domain box (wireframe); all others = obstacles (solid)
         self._domain_patch_names = frozenset({"minX", "maxX", "minY", "maxY", "minZ", "maxZ"})
@@ -215,6 +218,11 @@ class BlastViewerWidget(QWidget):
             sync_interactor_size(
                 getattr(self._plotter, "interactor", None) if self._plotter else None
             )
+            if self.is_simulating and self.current_case_dir:
+                self._last_refresh_time = None
+                self.refresh_view()
+            elif self._last_preview_data:
+                self.update_preview(*self._last_preview_data)
 
     def shutdown_viewer(self) -> None:
         """Stop timers and close the VTK window while the Qt HWND is still valid."""
@@ -327,9 +335,9 @@ class BlastViewerWidget(QWidget):
         if self._plotter: self._plotter.reset_camera()
 
     def update_preview(self, domain_bounds, charge_data, obstacles):
-        if not self._plotter or self.is_simulating: return
-        
         self._last_preview_data = (domain_bounds, charge_data, obstacles)
+        if not self._plotter or self.is_simulating:
+            return
         self._plotter.clear()
         
         xmin, xmax, ymin, ymax, zmin, zmax = domain_bounds
@@ -361,6 +369,7 @@ class BlastViewerWidget(QWidget):
             h = vol / (math.pi * r * r)
             mesh = pv.Cylinder(center=(cx, cy, cz), radius=r, height=h, direction=(1, 0, 0))
         self._plotter.add_mesh(mesh, color="#e74c3c", opacity=0.8)
+        self._draw_preview_faces((xmin, xmax, ymin, ymax, zmin, zmax))
         
         # 3. Obstacles (respect Show Obstacles + Wireframe only in preview too)
         if self.show_obstacles:
@@ -389,6 +398,125 @@ class BlastViewerWidget(QWidget):
                 self._plotter.add_mesh(plane, color="blue", style="wireframe", opacity=0.5)
 
         self.reset_camera()
+
+    def _face_plane(self, bounds, name):
+        xmin, xmax, ymin, ymax, zmin, zmax = bounds
+        cx, cy, cz = (xmin + xmax) / 2.0, (ymin + ymax) / 2.0, (zmin + zmax) / 2.0
+        dx, dy, dz = max(xmax - xmin, 1e-6), max(ymax - ymin, 1e-6), max(zmax - zmin, 1e-6)
+        planes = {
+            "minX": ((xmin, cy, cz), (-1, 0, 0), dy, dz),
+            "maxX": ((xmax, cy, cz), (1, 0, 0), dy, dz),
+            "minY": ((cx, ymin, cz), (0, -1, 0), dx, dz),
+            "maxY": ((cx, ymax, cz), (0, 1, 0), dx, dz),
+            "minZ": ((cx, cy, zmin), (0, 0, -1), dx, dy),
+            "maxZ": ((cx, cy, zmax), (0, 0, 1), dx, dy),
+        }
+        center, direction, width, height = planes[name]
+        return pv.Plane(center=center, direction=direction, i_size=width, j_size=height, i_resolution=1, j_resolution=1)
+
+    def _outline(self, mesh):
+        try:
+            edges = mesh.extract_feature_edges(
+                boundary_edges=True, feature_edges=True, manifold_edges=False, non_manifold_edges=True
+            )
+        except Exception:
+            return None
+        return edges if edges is not None and edges.n_points else None
+
+    def _draw_preview_faces(self, bounds):
+        if not self._plotter:
+            return
+        selected = self.selected_surface or "maxX"
+        for name in ("minX", "maxX", "minY", "maxY", "minZ", "maxZ"):
+            face = self._face_plane(bounds, name)
+            if name == selected:
+                self._plotter.add_mesh(face, color="#2980b9", lighting=False, reset_camera=False)
+                edges = self._outline(face)
+                if edges is not None:
+                    self._plotter.add_mesh(edges, color="black", line_width=4, reset_camera=False)
+                self._plotter.add_text(f"{name} wall", position="upper_left", font_size=12, color="black")
+            else:
+                self._plotter.add_mesh(face, color="#d5dbe1", opacity=0.55, lighting=False, reset_camera=False)
+
+    def _boundary_blocks(self, data):
+        if not isinstance(data, pv.MultiBlock) or "boundary" not in data.keys():
+            return []
+        block = data["boundary"]
+        try:
+            names = list(block.keys())
+        except Exception:
+            names = []
+        found = []
+        for index in range(block.n_blocks):
+            mesh = block[index]
+            if mesh is None or mesh.n_points == 0:
+                continue
+            name = names[index] if index < len(names) else ""
+            if not name:
+                try:
+                    name = block.get_block_name(index)
+                except Exception:
+                    name = ""
+            found.append((str(name), mesh))
+        return found
+
+    def _draw_case_surface(self, data, time_value):
+        selected = self.selected_surface or "maxX"
+        patches = self._boundary_blocks(data)
+        if not patches:
+            if self._mesh_bounds:
+                self._draw_preview_faces(self._mesh_bounds)
+            return
+        drawn = False
+        for name, mesh in patches:
+            if name == selected:
+                scalars = None
+                for candidate in ("p", "overpressure"):
+                    if candidate in mesh.array_names:
+                        scalars = candidate
+                        break
+                shown = "Pressure [Pa]" if scalars == "p" else None
+                self._plotter.add_mesh(
+                    mesh,
+                    scalars=scalars,
+                    cmap="turbo",
+                    lighting=False,
+                    show_scalar_bar=shown is not None,
+                    scalar_bar_args=scalar_bar_kwargs(
+                        title=shown or "",
+                        n_labels=5,
+                        vertical=True,
+                        color="black",
+                        fmt="%.3g",
+                    ) if shown is not None else None,
+                    reset_camera=False,
+                )
+                edges = self._outline(mesh)
+                if edges is not None:
+                    self._plotter.add_mesh(edges, color="black", line_width=4, reset_camera=False)
+                drawn = True
+            else:
+                self._plotter.add_mesh(
+                    mesh, color="#d5dbe1", opacity=0.45, lighting=False,
+                    show_scalar_bar=False, reset_camera=False,
+                )
+        if not drawn and self._mesh_bounds:
+            self._draw_preview_faces(self._mesh_bounds)
+        self._plotter.add_text(
+            f"{selected} wall    pressure at t={float(time_value):.5g} s",
+            position="upper_left",
+            font_size=12,
+            color="black",
+        )
+
+    def _draw_probe_markers(self):
+        radius = max(0.02, 2.0 * self._cell_size) if self._cell_size > 0 else 0.05
+        for pt in self._probes_data:
+            if len(pt) < 3:
+                continue
+            sphere = pv.Sphere(radius=radius, center=(float(pt[0]), float(pt[1]), float(pt[2])))
+            actor = self._plotter.add_mesh(sphere, color="yellow", opacity=0.9, reset_camera=False)
+            self._probe_actors.append(actor)
 
     def set_simulation_mode(self, case_path: str) -> None:
         """Legacy alias for load_case(case_path)."""
@@ -621,6 +749,16 @@ class BlastViewerWidget(QWidget):
                         )
                         self._obstacle_actors.append(actor)
 
+            # Surface loads keep the selected wall coloured inside the rest of the model.
+            if self.surface_loads_active and not self.sections and isinstance(data, pv.MultiBlock):
+                self._draw_case_surface(data, latest)
+                if self._first_load:
+                    self._plotter.reset_camera()
+                    self._first_load = False
+                if self._show_probes and self._probes_data:
+                    self._draw_probe_markers()
+                return
+
             # 5. Slices (cross-sections): user opacity, jet colormap
             sections_to_use = [sec for sec in self.sections if sec.enabled]
             if not sections_to_use:
@@ -688,14 +826,7 @@ class BlastViewerWidget(QWidget):
                 self._first_load = False
 
             if self._show_probes and self._probes_data:
-                radius = max(0.02, 2.0 * self._cell_size) if self._cell_size > 0 else 0.05
-                for pt in self._probes_data:
-                    if len(pt) < 3:
-                        continue
-                    x, y, z = float(pt[0]), float(pt[1]), float(pt[2])
-                    sphere = pv.Sphere(radius=radius, center=(x, y, z))
-                    actor = self._plotter.add_mesh(sphere, color="yellow", opacity=0.9, reset_camera=False)
-                    self._probe_actors.append(actor)
+                self._draw_probe_markers()
 
         except Exception as exc:
             _LOG.warning("3D view update failed: %s", exc)

@@ -1009,6 +1009,7 @@ class TabTimeHistory(QWidget):
                 pass
             self._right_axes = None
         axes.clear()
+        self._opening_mark = None
         self._sync_appearance_from_controls()
         fields = self._active_fields() or ["p"]
         plotted = False
@@ -1076,9 +1077,23 @@ class TabTimeHistory(QWidget):
                 value for value in series.values if math.isfinite(float(value))
             )
 
+        case_3d = self._run_cases.get("3d", "") or self._case_dir_fn("3d") or ""
+        if case_3d:
+            from validation.burst_panel import recorded_opening
+
+            found = recorded_opening(case_3d)
+            if found is not None:
+                self._opening_mark = found
+
+        opening = getattr(self, "_opening_mark", None)
+        if opening is not None:
+            axes.axvline(opening[0], color="#c0392b", linewidth=1.6)
         self._apply_plot_appearance(
             axes, self._right_axes, all_times, left_values, right_values
         )
+        if opening is not None:
+            top = axes.get_ylim()[1]
+            axes.annotate(opening[1], xy=(opening[0], top), xytext=(4, -12), textcoords="offset points", color="#c0392b")
         if plotted and self._appearance.show_legend:
             self._draw_combined_legend(axes, self._right_axes)
         else:

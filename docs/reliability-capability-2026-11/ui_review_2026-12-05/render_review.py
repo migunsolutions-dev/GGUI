@@ -166,7 +166,7 @@ def _draw_remap(tab):
     tab._init_table(["Quantity", "Source", "Destination", "Signed difference", "Relative"])
     rows = (
         ("Represented volume", "0.06545 m³", "0.06488 m³", "−0.00057 m³", "−0.87%"),
-        ("Total mass", "0.1126 kg", "0.1114 kg", "−0.0012 kg", "−1.07%"),
+        ("Total mass", "1.082 kg", "1.070 kg", "−0.012 kg", "−1.11%"),
         ("Total energy", "4.291 MJ", "4.247 MJ", "−0.044 MJ", "−1.03%"),
         ("Product mass", "0.9981 kg", "0.9912 kg", "−0.0069 kg", "−0.69%"),
     )

@@ -980,6 +980,7 @@ class Generator3D(BaseGenerator):
                 self._write_change_dictionary(case_dir)
 
             self._write_block_mesh_3d(case_dir, inputs)
+            self._write_relief_panel(case_dir, inputs)
             self._write_initial_conditions_3d(case_dir, inputs, obstacle_patch_names if has_obstacles else None)
             self._write_constant_files_3d(case_dir, inputs, dims)
             remap_start_time = mapped_source_time if remap_enabled else None
@@ -2002,6 +2003,69 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
         lines.append(");")
         lines.append("")
         self._write_text(os.path.join(sys_dir, "blockMeshDict"), "\n".join(lines))
+
+    def _write_relief_panel(self, case_dir: str, inputs: CaseInputs3D) -> None:
+        """Write the installed burst-patch dictionary, or remove it when the panel is off."""
+        path = os.path.join(case_dir, "system", "createBafflesDict")
+        note = os.path.join(case_dir, "ggui_relief.json")
+        topo = os.path.join(case_dir, "system", "topoSetDict")
+        if not getattr(inputs, "relief_enabled", False):
+            for stale in (path, note, topo):
+                if os.path.isfile(stale):
+                    try:
+                        os.remove(stale)
+                    except OSError:
+                        pass
+            return
+        from validation.burst_panel import (
+            create_baffles_dict,
+            criterion_description,
+            relief_plane,
+            topo_set_dict,
+        )
+
+        use_delta = bool(getattr(inputs, "relief_use_delta", False))
+        cell = max(float(inputs.cell_size), 1e-9)
+        plane = relief_plane(inputs.min_point, inputs.max_point, cell)
+        xmin, ymin, zmin = (float(v) for v in inputs.min_point)
+        xmax, ymax, zmax = (float(v) for v in inputs.max_point)
+        box = (
+            plane - 0.25 * cell,
+            ymin,
+            zmin,
+            plane + 0.25 * cell,
+            ymax,
+            zmax,
+        )
+        self._write_text(
+            os.path.join(case_dir, "system", "topoSetDict"),
+            self._foam_header("topoSetDict", "dictionary", location="system") + "\n" + topo_set_dict(zone_name=str(inputs.relief_zone or "relief"), box=box),
+        )
+        body = create_baffles_dict(
+            zone_name=str(getattr(inputs, "relief_zone", "relief") or "relief"),
+            p_burst_pa=float(getattr(inputs, "relief_p_burst", 500000.0)),
+            partial_burst=bool(getattr(inputs, "relief_partial", True)),
+            use_delta=use_delta,
+        )
+        content = self._foam_header("createBafflesDict", "dictionary", location="system") + "\n" + body
+        self._write_text(path, content)
+        import json
+        with open(note, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "criterion": criterion_description(use_delta=use_delta),
+                    "pBurst_Pa": float(inputs.relief_p_burst),
+                    "useDelta": use_delta,
+                    "partialBurst": bool(inputs.relief_partial),
+                    "zone": inputs.relief_zone,
+                    "plane_x_m": plane,
+                    "downstream": [plane + cell, 0.5 * (ymin + ymax), 0.5 * (zmin + zmax)],
+                    "p_atm": float(getattr(inputs, "p_atm", 101325.0)),
+                },
+                handle,
+                indent=2,
+            )
+            handle.write("\n")
 
     def _write_initial_conditions_3d(
         self, case_dir: str, inputs: CaseInputs3D, obstacle_patch_names: Optional[list] = None
@@ -3833,7 +3897,7 @@ if __name__ == "__main__":
                 "        );\n    }\n"
             )
         surfaces_block = ""
-        if bool(getattr(inputs, "write_surfaces", True)):
+        if bool(getattr(inputs, "write_surfaces", True)) and not getattr(inputs, "relief_enabled", False):
             planes = list(getattr(inputs, "surface_planes", ()) or ())
             if not planes:
                 ox, oy, oz = section_plane_point(

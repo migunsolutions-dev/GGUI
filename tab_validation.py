@@ -618,20 +618,21 @@ class TabValidation(QWidget):
     def _build_remap_controls(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
-        self.combo_remap_mode = QComboBox()
+        self.combo_remap_mode = QComboBox(self)
         self.combo_remap_mode.addItems(["1D → 2D", "2D → 3D"])
         self.combo_remap_mode.currentTextChanged.connect(self._schedule_redraw)
-        layout.addWidget(QLabel("Remap"))
-        layout.addWidget(self.combo_remap_mode)
-        self.combo_remap_field = QComboBox()
+        self.combo_remap_field = QComboBox(self)
         self.combo_remap_field.addItems(["Pressure", "Density", "Radial Velocity", "Temperature", "alpha.c4"])
         self.combo_remap_field.currentTextChanged.connect(self._schedule_redraw)
-        layout.addWidget(QLabel("Field"))
-        layout.addWidget(self.combo_remap_field)
-        self.combo_remap_diff = QComboBox()
+        self.combo_remap_diff = QComboBox(self)
         self.combo_remap_diff.addItems(["Absolute Difference", "Relative Difference"])
-        self.combo_remap_diff.currentTextChanged.connect(self._schedule_redraw)
-        layout.addWidget(self.combo_remap_diff)
+        self.combo_remap_diff.hide()
+        self.combo_remap_graph = QComboBox(self)
+        self.combo_remap_graph.addItems(["Ray profile", "Cumulative"])
+        self.combo_remap_graph.currentTextChanged.connect(self._on_remap_graph)
+        self.combo_remap_direction = QComboBox(self)
+        self.combo_remap_direction.addItems(["+X", "+Y", "+Z"])
+        self.combo_remap_direction.currentTextChanged.connect(self._schedule_redraw)
         self.lbl_remap_times = QLabel("Source Time: N/A\nTarget Initialization Time: N/A\nDelta t: N/A")
         self.lbl_remap_times.setWordWrap(True)
         layout.addWidget(self.lbl_remap_times)
@@ -695,6 +696,23 @@ class TabValidation(QWidget):
         self._plot_host = plots
         self._right_splitter = splitter
         layout.addWidget(splitter, 1)
+        self.remap_row = QWidget(page)
+        row = QHBoxLayout(self.remap_row)
+        row.setContentsMargins(4, 2, 4, 2)
+        row.setSpacing(8)
+        self.lbl_remap_direction = QLabel("Direction")
+        for label, widget in (
+            ("Handoff", self.combo_remap_mode),
+            ("Graph", self.combo_remap_graph),
+            ("Quantity", self.combo_remap_field),
+        ):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
+        row.addWidget(self.lbl_remap_direction)
+        row.addWidget(self.combo_remap_direction)
+        row.addStretch(1)
+        self.remap_row.hide()
+        layout.insertWidget(0, self.remap_row)
         return page
 
     def _mode(self) -> str:
@@ -714,6 +732,8 @@ class TabValidation(QWidget):
         gauges = show_sampling and self.radio_user_gauges.isChecked()
         self.grp_gauges.setVisible(gauges)
         self.spatial_canvas.setVisible(text == MODE_HOB)
+        if hasattr(self, "remap_row"):
+            self.remap_row.setVisible(text == MODE_REMAP)
         if text == MODE_HOB:
             self._reload_hob_times()
         self._schedule_redraw()
@@ -2180,6 +2200,25 @@ class TabValidation(QWidget):
         except OSError:
             return None
 
+    def _on_remap_graph(self, text: str) -> None:
+        cumulative = text == "Cumulative"
+        self.lbl_remap_direction.setVisible(not cumulative)
+        self.combo_remap_direction.setVisible(not cumulative)
+        items = (
+            ["Total mass", "Total energy", "Product mass"]
+            if cumulative
+            else ["Pressure", "Density", "Radial Velocity", "Temperature", "alpha.c4"]
+        )
+        if self.combo_remap_field.count() == 0 or self.combo_remap_field.itemText(0) != items[0]:
+            current = self.combo_remap_field.currentText()
+            self.combo_remap_field.blockSignals(True)
+            self.combo_remap_field.clear()
+            self.combo_remap_field.addItems(items)
+            if current in items:
+                self.combo_remap_field.setCurrentText(current)
+            self.combo_remap_field.blockSignals(False)
+        self._schedule_redraw()
+
     def _remap_field_key(self) -> str:
         return {
             "Pressure": "p",
@@ -2187,7 +2226,69 @@ class TabValidation(QWidget):
             "Radial Velocity": "U",
             "Temperature": "T",
             "alpha.c4": "alpha.c4",
+            "Total mass": "rho",
+            "Total energy": "p",
+            "Product mass": "alpha.c4",
         }.get(self.combo_remap_field.currentText(), "p")
+
+    def _remap_profile(self, case_dir, time_label, field, dim, centre, ray):
+        return remap_engine.load_physical_radial_profile(
+            case_dir, time_label or "0", field, dim=dim, charge_centre=centre, ray_half_width=ray
+        )
+
+    def _conservation_rows(self, src, st, target, tt, centre, ray, src_dim, tgt_dim):
+        geometry = (
+            "Spherical shell of the shared radial profile, dV = 4π r² dr. "
+            + remap_engine.ENERGY_REFERENCE
+        )
+        rho_s, rho_sv, rho_err = self._remap_profile(src, st, "rho", src_dim, centre, None)
+        rho_t, rho_tv, rho_err_t = self._remap_profile(target, tt, "rho", tgt_dim, centre, ray)
+        p_s, p_sv, _p_err = self._remap_profile(src, st, "p", src_dim, centre, None)
+        p_t, p_tv, _p_err_t = self._remap_profile(target, tt, "p", tgt_dim, centre, ray)
+        a_s, a_sv, _a_err = self._remap_profile(src, st, "alpha.c4", src_dim, centre, None)
+        a_t, a_tv, _a_err_t = self._remap_profile(target, tt, "alpha.c4", tgt_dim, centre, ray)
+        rows = []
+        if rho_s.size < 2 or rho_t.size < 2:
+            for name in ("Represented volume", "Total mass", "Total energy", "Product mass"):
+                rows.append(remap_engine.conserved_on_common_volume(
+                    name, [], [], [], [], geometry=geometry
+                ))
+            return tuple(rows), rho_err or rho_err_t, {}
+        volume = remap_engine.conserved_on_common_volume(
+            "Represented volume", rho_s, np.ones(rho_s.size), rho_t, np.ones(rho_t.size), geometry=geometry
+        )
+        mass = remap_engine.conserved_on_common_volume(
+            "Total mass", rho_s, rho_sv, rho_t, rho_tv, geometry=geometry
+        )
+        curves = {
+            "Represented volume": remap_engine.compare_cumulative(
+                rho_s, np.ones(rho_s.size), rho_t, np.ones(rho_t.size)
+            ),
+            "Total mass": remap_engine.compare_cumulative(rho_s, rho_sv, rho_t, rho_tv),
+        }
+        if p_s.size >= 2 and p_t.size >= 2:
+            energy_s = remap_engine.ideal_energy_density(p_sv)
+            energy_t = remap_engine.ideal_energy_density(p_tv)
+            energy = remap_engine.conserved_on_common_volume(
+                "Total energy", p_s, energy_s, p_t, energy_t, geometry=geometry
+            )
+            curves["Total energy"] = remap_engine.compare_cumulative(p_s, energy_s, p_t, energy_t)
+        else:
+            energy = remap_engine.conserved_on_common_volume(
+                "Total energy", [], [], [], [], geometry=geometry
+            )
+        if a_s.size >= 2 and a_t.size >= 2 and rho_s.size >= 2:
+            product_s = rho_sv * np.interp(rho_s, a_s, a_sv)
+            product_t = rho_tv * np.interp(rho_t, a_t, a_tv)
+            product = remap_engine.conserved_on_common_volume(
+                "Product mass", rho_s, product_s, rho_t, product_t, geometry=geometry
+            )
+            curves["Product mass"] = remap_engine.compare_cumulative(rho_s, product_s, rho_t, product_t)
+        else:
+            product = remap_engine.conserved_on_common_volume(
+                "Product mass", [], [], [], [], geometry=geometry
+            )
+        return (volume, mass, energy, product), "", curves
 
     def _draw_remap(self) -> None:
         ax = self.plot_canvas.axes
@@ -2209,7 +2310,9 @@ class TabValidation(QWidget):
         if msg:
             self._set_status(msg)
             self.lbl_remap_times.setText("Source Time: N/A\nTarget Initialization Time: N/A\nDelta t: N/A")
-            self._init_table(["Metric", "Value"])
+            self._init_table(["Quantity", "Source", "Destination", "Signed difference", "Relative"])
+            for quantity in ("Represented volume", "Total mass", "Total energy", "Product mass"):
+                self._append_table_row([quantity, "insufficient evidence", "insufficient evidence", "—", "—"])
             self.plot_canvas.draw_idle()
             return
         field = self._remap_field_key()
@@ -2220,18 +2323,19 @@ class TabValidation(QWidget):
         centre = (0.0, hob, 0.0) if src_dim == "1d" else charge_center_for_dim(self._snapshot, tgt_dim)
         dx = self._snapshot.domain_cell_2d if tgt_dim == "2d" else None
         ray = float(dx) if is_finite_number(dx) and float(dx) > 0.0 else None
+        direction = self.combo_remap_direction.currentText() if hasattr(self, "combo_remap_direction") else "+X"
         src_stamp = self._remap_field_mtime(src, st, field)
         tgt_stamp = self._remap_field_mtime(target, tt, field)
-        cache_key = (src, target, st, tt, field, src_dim, tgt_dim, centre, ray, receive, src_stamp, tgt_stamp)
+        cache_key = (src, target, st, tt, field, src_dim, tgt_dim, centre, ray, receive, src_stamp, tgt_stamp, direction)
         cached = self._remap_cache.get(cache_key)
         if cached is not None:
-            cmp, r_max, status_text, status_level = cached
+            cmp, r_max, status_text, status_level, conserved, curves = cached
         else:
             r_s, v_s, src_err = remap_engine.load_physical_radial_profile(
-                src, st or "0", field, dim=src_dim, charge_centre=centre, ray_half_width=None
+                src, st or "0", field, dim=src_dim, charge_centre=centre, ray_half_width=None, direction=direction
             )
             r_t, v_t, tgt_err = remap_engine.load_physical_radial_profile(
-                target, tt or "0", field, dim=tgt_dim, charge_centre=centre, ray_half_width=ray
+                target, tt or "0", field, dim=tgt_dim, charge_centre=centre, ray_half_width=ray, direction=direction
             )
             r_max = float(receive or self._snapshot.mapped_radius or 0.0 or (float(r_s.max()) if r_s.size else 0.0))
             if r_max <= 0 and r_s.size:
@@ -2288,7 +2392,12 @@ class TabValidation(QWidget):
                 status_text, status_level = cmp.message, "warning"
             else:
                 status_text, status_level = "", "info"
-            self._remap_cache[cache_key] = (cmp, r_max, status_text, status_level)
+            conserved, conserve_note, curves = self._conservation_rows(
+                src, st, target, tt, centre, ray, src_dim, tgt_dim
+            )
+            if conserve_note and not status_text:
+                status_text, status_level = conserve_note, "warning"
+            self._remap_cache[cache_key] = (cmp, r_max, status_text, status_level, conserved, curves)
         if status_text:
             self._set_status(status_text, status_level)
         dt_txt = fmt(cmp.delta_t, suffix="s")
@@ -2303,40 +2412,52 @@ class TabValidation(QWidget):
             f"Delta t: {dt_txt}{warn}\n"
             f"Physical remap radius: {fmt(r_max, suffix='m')}"
         )
-        ax.plot(cmp.r, cmp.source, label="Source Remap")
-        ax.plot(cmp.r, cmp.target, label="Target After Initialize")
-        if self.combo_remap_diff.currentIndex() == 0:
-            ax.plot(cmp.r, cmp.abs_diff, "--", label="|Target − Source|")
+        source_name = "Source · 1D" if src_dim == "1d" else "Source · 2D"
+        destination_name = "Destination · 2D" if tgt_dim == "2d" else "Destination · 3D"
+        cumulative = self.combo_remap_graph.currentText() == "Cumulative"
+        self.lbl_remap_direction.setVisible(not cumulative)
+        self.combo_remap_direction.setVisible(not cumulative)
+        if cumulative:
+            chosen = next((row for row in conserved if row.quantity == self.combo_remap_field.currentText()), None)
+            curves = curves.get(self.combo_remap_field.currentText()) if chosen is not None else None
+            if curves is not None and curves.radius:
+                ax.plot(curves.radius, curves.source, color="#1a5276", linestyle="-", label=source_name)
+                ax.plot(curves.radius, curves.destination, color="#c0392b", linestyle="--", label=destination_name)
+                scale = max(abs(curves.source[-1]), abs(curves.destination[-1]), 1.0)
+                if chosen.difference is not None and abs(curves.outer_difference - chosen.difference) > curves.tolerance * scale:
+                    self._set_status(
+                        "The cumulative curves do not meet the table at the outer radius.",
+                        "warning",
+                    )
+            ax.set_ylabel(self.combo_remap_field.currentText())
         else:
-            rel = [v if v is not None else math.nan for v in cmp.rel_diff]
-            ax.plot(cmp.r, rel, "--", label="(Target − Source) / Source")
-        if r_max > 0:
-            ax.axvline(r_max, color="#888888", linestyle=":", label="R_remap")
-        ax.set_xlabel("Physical R from charge centre [m]")
-        if self.combo_remap_diff.currentIndex() == 0:
-            ax.set_ylabel(f"{field}{unit_txt}")
-        else:
-            ax.set_ylabel("Relative difference")
-        ax.legend(loc="best")
+            ax.plot(cmp.r, cmp.source, color="#1a5276", linestyle="-", label=source_name)
+            ax.plot(cmp.r, cmp.target, color="#c0392b", linestyle="--", label=destination_name)
+            ax.set_ylabel(f"{field}{unit_txt}".strip())
+        ax.set_xlabel("Radial distance from source centre [m]")
+        if ax.lines:
+            ax.legend(loc="best")
         self.plot_canvas.draw_idle()
-        self._init_table(["Metric", "Value"])
-        self._append_table_row(["Physical remap radius", fmt(r_max, suffix="m")])
-        self._append_table_row(["Comparison interval", f"{cmp.interval[0]:.4g} … {cmp.interval[1]:.4g} m"])
-        self._append_table_row(["Paired samples", str(cmp.n_pairs)])
-        self._append_table_row(["Correspondence", cmp.correspondence or "N/A"])
-        self._append_table_row(["RMS |Target − Source|", fmt(cmp.rms, suffix=unit)])
-        self._append_table_row(["Mean |Target − Source|", fmt(cmp.mae, suffix=unit)])
-        self._append_table_row(["Maximum |Target − Source|", fmt(cmp.max_abs, suffix=unit)])
-        self._append_table_row(["Maximum meaningful relative error", fmt(cmp.max_rel)])
-        self._append_table_row(["Source shock-front position", fmt(cmp.shock_source, suffix="m")])
-        self._append_table_row(["Target shock-front position", fmt(cmp.shock_target, suffix="m")])
-        self._append_table_row(
-            ["Shock-front difference", fmt(None if cmp.shock_source is None or cmp.shock_target is None else cmp.shock_target - cmp.shock_source, suffix="m")]
-        )
-        self._append_table_row(["Source peak on interval", fmt(cmp.peak_source, suffix=unit)])
-        self._append_table_row(["Target peak on interval", fmt(cmp.peak_target, suffix=unit)])
-        self._append_table_row(["Source peak R", fmt(cmp.peak_r_source, suffix="m")])
-        self._append_table_row(["Target peak R", fmt(cmp.peak_r_target, suffix="m")])
+        self._init_table(["Quantity", "Source", "Destination", "Signed difference", "Relative"])
+        units = {
+            "Represented volume": "m³",
+            "Total mass": "kg",
+            "Total energy": "J",
+            "Product mass": "kg",
+        }
+        for row in conserved:
+            if row.status != "compared":
+                self._append_table_row([row.quantity, "insufficient evidence", "insufficient evidence", "—", "—"])
+                continue
+            relative = "—" if row.relative is None else f"{100.0 * row.relative:+.2f}%"
+            suffix = units.get(row.quantity, "")
+            self._append_table_row([
+                row.quantity,
+                fmt(row.source, suffix=suffix),
+                fmt(row.destination, suffix=suffix),
+                fmt(row.difference, suffix=suffix),
+                relative,
+            ])
 
     def _draw_numerical(self) -> None:
         ax = self.plot_canvas.axes

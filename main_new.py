@@ -2852,6 +2852,20 @@ class BlastFoamApp(QMainWindow):
                     self.status_bar.set_status("Init Failed", "#e74c3c")
                     QMessageBox.critical(self, "Init Error", "Mesh initialization failed. Check console output for details.")
                     return
+                if success and not use_remap and getattr(inputs, "relief_enabled", False):
+                    success = self._run_wsl_commands(case_dir, "topoSet && createBaffles -overwrite")
+                    if success:
+                        from validation.burst_panel import add_relief_boundary_fields
+
+                        add_relief_boundary_fields(case_dir)
+                    if not success:
+                        self.status_bar.set_status("Init Failed", "#e74c3c")
+                        QMessageBox.critical(
+                            self,
+                            "Relief panel",
+                            "topoSet or createBaffles failed, so the panel was not added to the mesh. The charge initialization itself is unchanged.",
+                        )
+                        return
                 final_mode = None
                 if not use_remap:
                     try:

@@ -5,7 +5,13 @@ import unittest
 
 import numpy as np
 
-from validation.burst_panel import create_baffles_dict, criterion_description
+from validation.burst_panel import (
+    create_baffles_dict,
+    criterion_description,
+    first_opening,
+    relief_plane,
+    topo_set_dict,
+)
 from validation.remap import (
     cells_on_ray,
     compare_cumulative,
@@ -93,6 +99,22 @@ class SurfaceLoadTests(unittest.TestCase):
         self.assertEqual(force.force_n[1], (0.0, 0.0, 0.0))
 
 
+class IllustrativeRemapTests(unittest.TestCase):
+    def test_product_mass_fits_inside_total_mass(self):
+        source_volume, destination_volume = 0.06545, 0.06488
+        source_mass, destination_mass = 1.082, 1.070
+        source_product, destination_product = 0.9981, 0.9912
+        source_energy, destination_energy = 4.291, 4.247
+        self.assertLess(source_product, source_mass)
+        self.assertLess(destination_product, destination_mass)
+        self.assertGreater(source_mass - source_product, 0.0)
+        self.assertGreater(destination_mass - destination_product, 0.0)
+        self.assertAlmostEqual((destination_volume - source_volume) / source_volume, -0.008709, places=5)
+        self.assertAlmostEqual((destination_mass - source_mass) / source_mass, -0.01109, places=4)
+        self.assertAlmostEqual((destination_product - source_product) / source_product, -0.006913, places=5)
+        self.assertAlmostEqual((destination_energy - source_energy) / source_energy, -0.01025, places=4)
+
+
 class BurstPanelTests(unittest.TestCase):
     def test_pressure_criterion_is_not_described_as_a_difference(self):
         text = create_baffles_dict(
@@ -112,6 +134,15 @@ class BurstPanelTests(unittest.TestCase):
         )
         self.assertIn("useDelta        yes;", text)
         self.assertIn("magnitude of the pressure jump", criterion_description(use_delta=True))
+
+    def test_plane_and_opening_time_follow_the_written_field(self):
+        self.assertAlmostEqual(relief_plane((0.0, 0.0, 0.0), (0.08, 0.08, 0.08), 0.005), 0.06)
+        text = topo_set_dict(zone_name="relief", box=(0.05875, 0.005, 0.005, 0.06125, 0.075, 0.075))
+        self.assertIn("sourceInfo", text)
+        self.assertIn("setToFaceZone", text)
+        self.assertIn("name    relief;", text)
+        self.assertIsNone(first_opening([(0.0, 101325.0), (1e-5, 103000.0)], 101325.0))
+        self.assertEqual(first_opening([(0.0, 101325.0), (1e-5, 180000.0)], 101325.0), 1e-5)
 
 
 if __name__ == "__main__":

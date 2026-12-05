@@ -237,6 +237,17 @@ def _shock_position(r: np.ndarray, values: np.ndarray) -> Optional[float]:
     return float(ru[int(np.nanargmax(np.abs(g)))])
 
 
+ENERGY_GAMMA = 1.4
+ENERGY_REFERENCE = (
+    "Energy is the volumetric internal energy p/(gamma-1) with gamma 1.4, "
+    "using the same reference on the source and the destination."
+)
+
+
+def ideal_energy_density(pressure: Sequence[float]) -> np.ndarray:
+    return np.asarray(pressure, dtype=float) / (ENERGY_GAMMA - 1.0)
+
+
 FIELD_UNITS = {
     "p": "Pa",
     "rho": "kg/m³",
@@ -668,6 +679,7 @@ def load_physical_radial_profile(
     dim: str = "1d",
     charge_centre: Tuple[float, float, float] = (0.0, 0.0, 0.0),
     ray_half_width: Optional[float] = None,
+    direction: str = "+X",
 ) -> Tuple[np.ndarray, np.ndarray, str]:
     """Load a 1D function of physical R from the charge centre, sorted in R.
 
@@ -705,13 +717,16 @@ def load_physical_radial_profile(
     else:
         r = physical_radius_from_centre(pts, charge_centre)
         if is_finite_number(ray_half_width) and float(ray_half_width) > 0.0 and pts.ndim == 2 and pts.shape[1] > 1:
-            dy = np.abs(pts[:, 1] - float(charge_centre[1]))
-            best = int(np.argmin(dy))
-            if dy[best] > float(ray_half_width) + 1e-12:
+            axis = {"+X": 1, "+Y": 0, "+Z": 2}.get(str(direction or "+X").strip(), 1)
+            if axis >= pts.shape[1]:
+                return np.array([]), np.array([]), "This direction is not present in the destination mesh."
+            offset = np.abs(pts[:, axis] - float(charge_centre[axis] if axis < len(charge_centre) else 0.0))
+            best = int(np.argmin(offset))
+            if offset[best] > float(ray_half_width) + 1e-12:
                 return np.array([]), np.array([]), (
-                    "No target cells lie on the charge-height ray inside the remap radius."
+                    "No target cells lie on the selected ray inside the remap radius."
                 )
-            keep = np.abs(pts[:, 1] - float(pts[best, 1])) <= 1.0e-9
+            keep = np.abs(pts[:, axis] - float(pts[best, axis])) <= 1.0e-9
             r = r[keep]
             values = values[keep]
         note = ""

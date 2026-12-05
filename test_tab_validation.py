@@ -874,7 +874,9 @@ class ValidationCacheAndStyleTests(unittest.TestCase):
                 self.assertNotIn(0.70, [round(float(v), 6) for v in xs])
                 self.assertIn("0.000184", tab.lbl_remap_times.text())
                 self.assertIn("Physical remap radius: 0.6 m", tab.lbl_remap_times.text())
-                self.assertIn("|Target − Source|", [line.get_label() for line in tab.plot_canvas.axes.lines])
+                labels = [line.get_label() for line in tab.plot_canvas.axes.lines]
+                self.assertIn("Source · 1D", labels)
+                self.assertIn("Destination · 2D", labels)
                 tab.combo_remap_diff.setCurrentIndex(1)
                 tab._draw_remap()
                 self.assertEqual(len(loads), first_loads)

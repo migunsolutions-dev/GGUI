@@ -1,0 +1,20 @@
+{
+  "opening": [
+    1.46237e-07,
+    "Panel opened"
+  ],
+  "reopened_rows": [
+    {
+      "name": "Run 1",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190545",
+      "fingerprint": "1e8a58a70f543a7b"
+    },
+    {
+      "name": "Run 2",
+      "status": "failed",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190820",
+      "fingerprint": ""
+    }
+  ]
+}

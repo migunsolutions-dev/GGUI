@@ -1,0 +1,16 @@
+# Functional target mesh for the LS-DYNA export check. Not a structural analysis.
+# Each face is a name and four node ids, four corner lines, then time and pressure in Pa.
+east 11 12 13 14
+1 0 0
+1 1 0
+1 1 1
+1 0 1
+0 1000
+1 1000
+north 21 22 23 24
+0 1 0
+0 1 1
+1 1 1
+1 1 0
+0 4000
+1 4000

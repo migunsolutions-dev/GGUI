@@ -32,6 +32,7 @@ from run_plan import (
     result_is_current,
     sampling_line,
     signed_percent,
+    expected_charge_selector,
     write_case_identity,
 )
 
@@ -377,6 +378,13 @@ class DistanceAndColumns(unittest.TestCase):
         self.assertEqual(headers[-3], "|B − A|")
         self.assertEqual(headers[-2], "Tolerance")
         self.assertEqual(headers[-1], "Run B vs Run A (%)")
+
+    def test_fixed_sphere_uses_the_selector_the_generator_writes(self):
+        plan = RunPlan(stage="3D", base_inputs={"charge_shape": "Sphere", "initialization_source": "Direct Charge"})
+        fixed = PlanRow("a", "Fixed", mesh_mode=MESH_FIXED, cell_size=0.005)
+        adapted = PlanRow("b", "AMR", mesh_mode=MESH_AMR, cell_size=0.005, max_level=1)
+        self.assertEqual(expected_charge_selector(plan, fixed), "sphereToCell")
+        self.assertEqual(expected_charge_selector(plan, adapted), "sphericalMassToCell")
 
 
 if __name__ == "__main__":

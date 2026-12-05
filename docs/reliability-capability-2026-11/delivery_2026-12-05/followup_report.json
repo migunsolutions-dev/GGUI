@@ -1,0 +1,38 @@
+{
+  "field": {
+    "field": {
+      "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\runplan_field.png",
+      "dark_fraction": 0.009818666471026987,
+      "shape": [
+        351,
+        932,
+        3
+      ]
+    },
+    "wall": {
+      "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\runplan_wall.png",
+      "dark_fraction": 0.0153332599684531,
+      "shape": [
+        351,
+        932,
+        3
+      ]
+    },
+    "probe_location": [
+      "0.07 0.04 0.04"
+    ],
+    "probe_last_p": 3810070.0,
+    "history_last_overpressure": [
+      3708745.0
+    ],
+    "history_series": 2,
+    "gauge_matches_file": true
+  },
+  "dialogs": [],
+  "relief": {
+    "closed_status": "Stopped/Failed",
+    "closed_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_185532",
+    "open_status": "Stopped/Failed",
+    "open_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_185549"
+  }
+}

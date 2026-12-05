@@ -326,4 +326,11 @@ class CaseInputs3D:
 
     estimated_charge_cells: float = 0.0
 
+    # Internal relief panel. Disabled projects keep the previous boundary files.
+    relief_enabled: bool = False
+    relief_zone: str = "relief"
+    relief_use_delta: bool = False
+    relief_p_burst: float = 500000.0
+    relief_partial: bool = True
+
 CaseInputs = Union[CaseInputs1D, CaseInputs3D]

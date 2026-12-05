@@ -1,0 +1,57 @@
+{
+  "label": {
+    "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\runplan_wall.png",
+    "dark_fraction": 0.015262951958230929,
+    "shape": [
+      351,
+      932,
+      3
+    ]
+  },
+  "dialogs": [],
+  "plan": {
+    "first": [
+      {
+        "name": "Run 1",
+        "status": "completed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190545",
+        "fingerprint": "1e8a58a70f543a7b",
+        "mesh": "fixed"
+      }
+    ],
+    "second": [
+      {
+        "name": "Run 1",
+        "status": "reused",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190545",
+        "fingerprint": "1e8a58a70f543a7b",
+        "mesh": "fixed"
+      }
+    ],
+    "amr": [
+      {
+        "name": "Run 1",
+        "status": "reused",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190545",
+        "fingerprint": "1e8a58a70f543a7b",
+        "mesh": "fixed"
+      },
+      {
+        "name": "Run 2",
+        "status": "failed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190820",
+        "fingerprint": "",
+        "mesh": "amr"
+      }
+    ],
+    "project": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\delivery_runplan.ggui.json"
+  },
+  "relief": {
+    "closed_status": "Stopped/Failed",
+    "closed_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190843",
+    "closed_opening": null,
+    "open_status": "Stopped/Failed",
+    "open_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190849",
+    "open_opening": null
+  }
+}

@@ -5,7 +5,7 @@ from PyQt5.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QSplitter, QScrollArea, QFrame,
     QTabWidget, QGroupBox, QFormLayout, QGridLayout, QLabel, QPushButton, QDoubleSpinBox,
     QComboBox, QTableWidget, QTableWidgetItem, QFileDialog, QSpinBox,
-    QCheckBox, QHeaderView, QRadioButton, QButtonGroup,
+    QCheckBox, QHeaderView, QRadioButton, QButtonGroup, QLineEdit,
     QDialog, QDialogButtonBox, QMessageBox, QSizePolicy,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -50,6 +50,48 @@ except ImportError:
         return list(loaded_tokens or []) + ["eConst", "ePolynomial"]
     def get_decomposition_method_options(loaded_tokens=None):
         return list(loaded_tokens or []) + ["scotch", "simple", "hierarchical", "manual"]
+
+def _force_text(force):
+    return f"{force[0]:.6g}, {force[1]:.6g}, {force[2]:.6g}"
+
+
+def _read_target_faces(path):
+    """Quads for loads.k. A face is a name and four node ids, four corner lines, then time and pressure."""
+    from validation.surface_loads import SurfaceFace
+
+    try:
+        lines = [line.strip() for line in open(path, encoding="utf-8") if line.strip() and not line.startswith("#")]
+    except OSError:
+        return []
+    faces = []
+    index = 0
+    while index < len(lines):
+        parts = lines[index].split()
+        index += 1
+        if len(parts) != 5:
+            return []
+        name, *nodes = parts
+        if index + 4 > len(lines):
+            return []
+        corners = []
+        for _ in range(4):
+            coords = lines[index].split()
+            index += 1
+            if len(coords) != 3:
+                return []
+            corners.append(tuple(float(v) for v in coords))
+        times = []
+        pressure = []
+        while index < len(lines) and len(lines[index].split()) == 2:
+            time, value = lines[index].split()
+            times.append(float(time))
+            pressure.append(float(value))
+            index += 1
+        if len(times) < 1:
+            return []
+        faces.append(SurfaceFace(name, tuple(int(n) for n in nodes), tuple(corners), tuple(times), tuple(pressure)))
+    return faces
+
 
 class TabGeneral3D(QWidget):
     sig_request_init = pyqtSignal(object)
@@ -330,7 +372,26 @@ class TabGeneral3D(QWidget):
         host_layout.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self._status_caption_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.btn_fit = QPushButton("Fit")
+        self.combo_surface = QComboBox()
+        self.combo_surface.addItems(["maxX", "minX", "maxY", "minY", "maxZ", "minZ"])
+        self.combo_surface.setMinimumWidth(90)
+        self.combo_surface.currentTextChanged.connect(self._on_surface_changed)
+        self.combo_load_quantity = QComboBox()
+        self.combo_load_quantity.addItems([
+            "Peak reflected overpressure",
+            "Positive-phase impulse",
+            "Resultant-force history",
+        ])
+        self.combo_load_quantity.setMinimumWidth(220)
+        self.combo_load_quantity.currentTextChanged.connect(self._on_surface_changed)
+        self.btn_lsdyna = QPushButton("Export to LS-DYNA…")
+        self.btn_lsdyna.clicked.connect(self._toggle_lsdyna_export)
         controls.addWidget(self._status_caption_host, 1)
+        controls.addWidget(QLabel("Surface"))
+        controls.addWidget(self.combo_surface)
+        controls.addWidget(QLabel("Quantity"))
+        controls.addWidget(self.combo_load_quantity)
+        controls.addWidget(self.btn_lsdyna)
         controls.addWidget(self.btn_fit, 0)
         vp_layout.addLayout(controls)
         self.viewer = BlastViewerWidget()
@@ -338,6 +399,34 @@ class TabGeneral3D(QWidget):
         self.viewer.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         self.btn_fit.clicked.connect(self.viewer.reset_camera)
         vp_layout.addWidget(self.viewer, 1)
+        from tab_1d import MplCanvas
+        self.load_history = MplCanvas(viewport, width=6, height=3, dpi=100, min_height=120)
+        self.load_history.hide()
+        vp_layout.addWidget(self.load_history, 1)
+        self.lsdyna_panel = QGroupBox("LS-DYNA export", viewport)
+        export_layout = QVBoxLayout(self.lsdyna_panel)
+        file_row = QHBoxLayout()
+        file_row.addWidget(QLabel("Target mesh"))
+        self.edit_target_mesh = QLineEdit()
+        self.btn_target_mesh = QPushButton("Browse…")
+        self.btn_target_mesh.clicked.connect(self._browse_target_mesh)
+        self.btn_write_loads = QPushButton("Write loads.k")
+        self.btn_write_loads.clicked.connect(self._fill_lsdyna_check)
+        file_row.addWidget(self.edit_target_mesh, 1)
+        file_row.addWidget(self.btn_target_mesh)
+        file_row.addWidget(self.btn_write_loads)
+        export_layout.addLayout(file_row)
+        self.tbl_lsdyna = QTableWidget(0, 4)
+        self.tbl_lsdyna.setHorizontalHeaderLabels(["Time [s]", "Source [N]", "Exported [N]", "Difference [N]"])
+        self.tbl_lsdyna.verticalHeader().setVisible(False)
+        self.tbl_lsdyna.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.tbl_lsdyna.setMaximumHeight(120)
+        export_layout.addWidget(self.tbl_lsdyna)
+        self.lbl_lsdyna_note = QLabel("Checked by reading the keyword file back. LS-DYNA is not run.")
+        self.lbl_lsdyna_note.setWordWrap(True)
+        export_layout.addWidget(self.lbl_lsdyna_note)
+        self.lsdyna_panel.hide()
+        vp_layout.addWidget(self.lsdyna_panel)
         right_layout.addWidget(viewport, stretch=1)
         
         # Execution Controls (bottom)
@@ -563,6 +652,41 @@ class TabGeneral3D(QWidget):
             self.bound_combos[k] = cmb
             fb.addRow(self._lbl(k), cmb)
         l.addWidget(b)
+        self.grp_relief = QGroupBox("Relief panel")
+        self.grp_relief.setCheckable(True)
+        self.grp_relief.setChecked(False)
+        relief = QVBoxLayout(self.grp_relief)
+        zone_row = QHBoxLayout()
+        zone_row.addWidget(QLabel("Zone"))
+        self.edit_relief_zone = QLineEdit("relief")
+        self.edit_relief_zone.setMaximumWidth(140)
+        zone_row.addWidget(self.edit_relief_zone)
+        zone_row.addStretch(1)
+        relief.addLayout(zone_row)
+        self.radio_relief_higher = QRadioButton("Higher pressure on either side")
+        self.radio_relief_delta = QRadioButton("Pressure difference across panel")
+        self.radio_relief_higher.setChecked(True)
+        relief_buttons = QButtonGroup(self.grp_relief)
+        relief_buttons.addButton(self.radio_relief_higher)
+        relief_buttons.addButton(self.radio_relief_delta)
+        relief.addWidget(self.radio_relief_higher)
+        relief.addWidget(self.radio_relief_delta)
+        burst_row = QHBoxLayout()
+        burst_row.addWidget(QLabel("pBurst"))
+        self.spin_relief_p = QDoubleSpinBox()
+        self.spin_relief_p.setRange(1.0, 1.0e12)
+        self.spin_relief_p.setDecimals(0)
+        self.spin_relief_p.setValue(500000)
+        self.spin_relief_p.setSuffix(" Pa")
+        self.spin_relief_p.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.spin_relief_p.setMaximumWidth(130)
+        burst_row.addWidget(self.spin_relief_p)
+        burst_row.addStretch(1)
+        relief.addLayout(burst_row)
+        self.chk_relief_partial = QCheckBox("Partial opening")
+        self.chk_relief_partial.setChecked(True)
+        relief.addWidget(self.chk_relief_partial)
+        l.addWidget(self.grp_relief)
 
         self.grp_charge = QGroupBox("Charge Properties")
         c = self.grp_charge
@@ -1776,6 +1900,83 @@ class TabGeneral3D(QWidget):
         outer = QVBoxLayout(parent)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
+
+    def _on_surface_changed(self, _text=None):
+        if not self.viewer:
+            return
+        self.viewer.selected_surface = self.combo_surface.currentText()
+        quantity = self.combo_load_quantity.currentText()
+        titles = {
+            "Peak reflected overpressure": "Peak reflected overpressure [kPa]",
+            "Positive-phase impulse": "Positive-phase impulse [kPa·ms]",
+            "Resultant-force history": "Resultant force [N]",
+        }
+        self.viewer.surface_scalar_title = titles.get(quantity, quantity)
+        history = quantity == "Resultant-force history"
+        self.viewer.setVisible(not history)
+        if hasattr(self, "load_history"):
+            self.load_history.setVisible(history)
+        if self.viewer._last_preview_data and not self.viewer.is_simulating:
+            self.viewer.update_preview(*self.viewer._last_preview_data)
+        elif self.viewer.current_case_dir:
+            self.viewer._last_refresh_time = None
+            self.viewer.refresh_view()
+
+    def _browse_target_mesh(self):
+        path, _selected = QFileDialog.getOpenFileName(self, "Target structural mesh", "", "Target mesh (*.txt *.k)")
+        if path:
+            self.edit_target_mesh.setText(path)
+
+    def _toggle_lsdyna_export(self):
+        panel = getattr(self, "lsdyna_panel", None)
+        if panel is None:
+            return
+        panel.setVisible(not panel.isVisible())
+        if panel.isVisible():
+            self._fill_lsdyna_check()
+
+    def _fill_lsdyna_check(self):
+        from validation.surface_loads import SurfaceFace, reconstruct_loads_k, resultant_force, write_loads_k
+
+        target = self.edit_target_mesh.text().strip()
+        if not target or not os.path.isfile(target):
+            self.lbl_lsdyna_note.setText("Choose the target structural mesh before writing loads.k.")
+            return
+        faces = _read_target_faces(target)
+        if not faces:
+            self.lbl_lsdyna_note.setText("The target file has no quad faces. loads.k was not written.")
+            return
+        out = os.path.join(os.path.dirname(target), "loads.k")
+        write_loads_k(out, faces)
+        source = resultant_force(faces, faces[0].times)
+        decoded = reconstruct_loads_k(out)
+        rebuilt = []
+        for face, item in zip(faces, decoded):
+            samples = item[2]
+            rebuilt.append(SurfaceFace(
+                face.name,
+                item[1],
+                face.corners,
+                tuple(sample[0] for sample in samples),
+                tuple(sample[1] for sample in samples),
+            ))
+        exported = resultant_force(rebuilt, source.times) if rebuilt else source
+        self.tbl_lsdyna.setRowCount(len(source.times))
+        for row, time in enumerate(source.times):
+            values = (
+                f"{time:.6g}",
+                _force_text(source.force_n[row]),
+                _force_text(exported.force_n[row]),
+                _force_text(tuple(a - b for a, b in zip(source.force_n[row], exported.force_n[row]))),
+            )
+            for column, text in enumerate(values):
+                self.tbl_lsdyna.setItem(row, column, QTableWidgetItem(text))
+        note = "Checked by reading the keyword file back. LS-DYNA was not run."
+        if source.incomplete:
+            note = "Incomplete history. " + note
+        if len(decoded) != len(faces):
+            note = "The keyword file does not contain every face. " + note
+        self.lbl_lsdyna_note.setText(note)
 
     def _on_field_combo_changed(self, display_name):
         field_name = self._field_display_map.get(display_name, "p")
@@ -3011,6 +3212,8 @@ class TabGeneral3D(QWidget):
         self._update_mesh_plan_display()
 
         if not self.viewer: return
+        if hasattr(self, "combo_surface"):
+            self.viewer.selected_surface = self.combo_surface.currentText()
         bounds = (self.sx1.value(), self.sx2.value(), self.sy1.value(), self.sy2.value(), self.sz1.value(), self.sz2.value())
         charge = (self.cx.value(), self.cy.value(), self.cz.value(), self.c_shape.currentText(), self.c_mass.value(), self.c_rho.value())
         self.viewer.update_preview(bounds, charge, self.obstacles)
@@ -3633,6 +3836,14 @@ class TabGeneral3D(QWidget):
                         idx = self.bound_combos[face_key].findText("Transmitting")
                         if idx >= 0:
                             self.bound_combos[face_key].setCurrentIndex(idx)
+            if "relief_enabled" in data:
+                self.grp_relief.setChecked(bool(data.get("relief_enabled")))
+                self.edit_relief_zone.setText(str(data.get("relief_zone") or "relief"))
+                self.radio_relief_delta.setChecked(bool(data.get("relief_use_delta")))
+                self.radio_relief_higher.setChecked(not bool(data.get("relief_use_delta")))
+                if data.get("relief_p_burst") is not None:
+                    self.spin_relief_p.setValue(float(data["relief_p_burst"]))
+                self.chk_relief_partial.setChecked(bool(data.get("relief_partial", True)))
 
             # --- Material ---
             mat = data.get("material_name")
@@ -4283,6 +4494,11 @@ class TabGeneral3D(QWidget):
             mesh_relaxed_max_non_ortho=getattr(self, "_mesh_relaxed_max_non_ortho", None),
             provenance=dict(getattr(self, "_provenance", {})),
             estimated_charge_cells=est_cells,
+            relief_enabled=self.grp_relief.isChecked(),
+            relief_zone=self.edit_relief_zone.text().strip() or "relief",
+            relief_use_delta=self.radio_relief_delta.isChecked(),
+            relief_p_burst=float(self.spin_relief_p.value()),
+            relief_partial=self.chk_relief_partial.isChecked(),
         )
         # Cylinder: mass/ρ/L/D are authoritative for cylindericalMassToCell — sync derived r, L.
         if inputs.charge_shape == "Cylinder":

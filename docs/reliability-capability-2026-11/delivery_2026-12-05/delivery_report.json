@@ -1,0 +1,217 @@
+{
+  "viewport": {
+    "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\wall_in_context.png",
+    "dark_fraction": 0.007367056723279899,
+    "shape": [
+      351,
+      932,
+      3
+    ],
+    "window": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\wall_window.png",
+    "selected": "maxX"
+  },
+  "remap": {
+    "real_case_present": true,
+    "real_table": [
+      [
+        "Represented volume",
+        "0.5131 m\u00b3",
+        "0.5131 m\u00b3",
+        "0 m\u00b3",
+        "+0.00%"
+      ],
+      [
+        "Total mass",
+        "1.25 kg",
+        "1.198 kg",
+        "-0.05116 kg",
+        "-4.09%"
+      ],
+      [
+        "Total energy",
+        "3.033e+06 J",
+        "2.852e+06 J",
+        "-1.812e+05 J",
+        "-5.97%"
+      ],
+      [
+        "Product mass",
+        "0.5854 kg",
+        "0 kg",
+        "-0.5854 kg",
+        "-100.00%"
+      ]
+    ],
+    "real_status": "Source physical time: 0.0001089 s\nTarget physical time: 0.0001089 s\nPhysical time offset: 0.0001089 s\nOpenFOAM source/target: 0.0001089 s / 0 s\nDelta t: 0 s\nPhysical remap radius: 0.5 m",
+    "cumulative_table": [
+      [
+        "Represented volume",
+        "0.5131 m\u00b3",
+        "0.5131 m\u00b3",
+        "0 m\u00b3",
+        "+0.00%"
+      ],
+      [
+        "Total mass",
+        "1.25 kg",
+        "1.198 kg",
+        "-0.05116 kg",
+        "-4.09%"
+      ],
+      [
+        "Total energy",
+        "3.033e+06 J",
+        "2.852e+06 J",
+        "-1.812e+05 J",
+        "-5.97%"
+      ],
+      [
+        "Product mass",
+        "0.5854 kg",
+        "0 kg",
+        "-0.5854 kg",
+        "-100.00%"
+      ]
+    ],
+    "missing_table": [
+      [
+        "Represented volume",
+        "insufficient evidence",
+        "insufficient evidence",
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        "Total mass",
+        "insufficient evidence",
+        "insufficient evidence",
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        "Total energy",
+        "insufficient evidence",
+        "insufficient evidence",
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        "Product mass",
+        "insufficient evidence",
+        "insufficient evidence",
+        "\u2014",
+        "\u2014"
+      ]
+    ]
+  },
+  "export": {
+    "table": [
+      [
+        "0",
+        "1000, 4000, 0",
+        "1000, 4000, 0",
+        "0, 0, 0"
+      ],
+      [
+        "1",
+        "1000, 4000, 0",
+        "1000, 4000, 0",
+        "0, 0, 0"
+      ]
+    ],
+    "note": "Checked by reading the keyword file back. LS-DYNA was not run.",
+    "loads_k": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\lsdyna_example\\loads.k",
+    "loads_written": true
+  },
+  "runplan": {
+    "before": {
+      "mass": 0.05,
+      "cell": 0.005,
+      "end": 4e-05,
+      "domain": [
+        0.0,
+        0.08
+      ]
+    },
+    "after": {
+      "mass": 0.05,
+      "cell": 0.005,
+      "end": 4e-05,
+      "domain": [
+        0.0,
+        0.08
+      ]
+    },
+    "preserved": true,
+    "first": [
+      {
+        "name": "Run 1",
+        "status": "completed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184732",
+        "fingerprint": "",
+        "mesh": "fixed"
+      },
+      {
+        "name": "Run 2",
+        "status": "failed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184757",
+        "fingerprint": "",
+        "mesh": "amr"
+      }
+    ],
+    "second": [
+      {
+        "name": "Run 1",
+        "status": "completed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184805",
+        "fingerprint": "",
+        "mesh": "fixed"
+      },
+      {
+        "name": "Run 2",
+        "status": "failed",
+        "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184757",
+        "fingerprint": "",
+        "mesh": "amr"
+      }
+    ],
+    "project": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\delivery_runplan.ggui.json",
+    "dialogs": []
+  },
+  "relief": {
+    "closed_status": "3D \u2014 Initialize required",
+    "closed_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184827",
+    "closed_project": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\delivery_relief_closed.ggui.json",
+    "open_status": "3D \u2014 Initialize required",
+    "open_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_190011",
+    "open_project": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\delivery_relief_open.ggui.json",
+    "history_series": 0,
+    "dialogs": [
+      "critical: The charge was not captured with the current base mesh and charge-seeding settings.\n\nSuggested actions:\n\u2022 Increase charge seed refinement level (Charge pre-refinement / Inside).\n\u2022 Increase the charge capture radius (Mesh Properties \u2192 Advanced).\n\u2022 Reduce base cell size.\n\u2022 Check charge location relative to the mesh.\n",
+      "warning: Initialize is required before Run.",
+      "critical: The charge was not captured with the current base mesh and charge-seeding settings.\n\nSuggested actions:\n\u2022 Increase charge seed refinement level (Charge pre-refinement / Inside).\n\u2022 Increase the charge capture radius (Mesh Properties \u2192 Advanced).\n\u2022 Reduce base cell size.\n\u2022 Check charge location relative to the mesh.\n",
+      "warning: Initialize is required before Run."
+    ]
+  },
+  "field": {
+    "field": {
+      "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\runplan_field.png",
+      "dark_fraction": 0.009818666471026987,
+      "shape": [
+        351,
+        932,
+        3
+      ]
+    },
+    "wall": {
+      "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\runplan_wall.png",
+      "dark_fraction": 0.0153332599684531,
+      "shape": [
+        351,
+        932,
+        3
+      ]
+    },
+    "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_184732"
+  }
+}
