@@ -100,7 +100,10 @@ class BlastViewerWidget(QWidget):
         self.axisymmetric_mirror = False
         self.selected_surface = "maxX"
         self.surface_loads_active = True
+        self.surface_quantity = "peak"
+        self.surface_p_atm = 101325.0
         self.surface_scalar_title = "Peak reflected overpressure [kPa]"
+        self._surface_scan = None
 
         # Patch names that form the outer domain box (wireframe); all others = obstacles (solid)
         self._domain_patch_names = frozenset({"minX", "maxX", "minY", "maxY", "minZ", "maxZ"})
@@ -460,6 +463,43 @@ class BlastViewerWidget(QWidget):
             found.append((str(name), mesh))
         return found
 
+    def _patch_reduction(self, patch: str):
+        """Peak gauge pressure or positive-phase impulse on one written patch."""
+        case_dir = self.current_case_dir
+        quantity = self.surface_quantity
+        if not case_dir or quantity not in ("peak", "impulse"):
+            return None
+        key = (case_dir, patch, quantity, float(self.surface_p_atm))
+        cached = self._surface_scan
+        if cached is not None and cached.get("key") == key:
+            return cached
+        try:
+            from validation.surface_loads import patch_pressure_series, reduce_patch, reflecting_wall
+
+            times, pressure, velocity = patch_pressure_series(case_dir, patch)
+            if len(times) < 1 or pressure.size == 0:
+                return None
+            reduced = reduce_patch(times, pressure, float(self.surface_p_atm))
+        except Exception as exc:
+            _LOG.warning("surface load scan failed: %s", exc)
+            return None
+        reflected = reflecting_wall(velocity)
+        truncated = any(item.truncated for item in reduced)
+        window = f"t={times[0]:.5g} to {times[-1]:.5g} s, {len(times)} written times"
+        if quantity == "peak":
+            values = np.array([item.peak_gauge_pa / 1000.0 for item in reduced], dtype=float)
+            title = "Peak reflected overpressure [kPa]" if reflected else "Peak overpressure [kPa]"
+            kind = "reflecting wall" if reflected else "transmitting face"
+            caption = f"{patch}  {title}  {window}  {kind}"
+        else:
+            values = np.array([item.impulse_pa_s for item in reduced], dtype=float)
+            title = "Positive-phase impulse [kPa·ms]"
+            ending = "record ends while pressure is still positive" if truncated else "pressure has returned to atmosphere"
+            caption = f"{patch}  impulse through the written record  {window}  {ending}"
+        cached = {"key": key, "count": int(values.size), "values": values, "title": title, "caption": caption}
+        self._surface_scan = cached
+        return cached
+
     def _draw_case_surface(self, data, time_value):
         selected = self.selected_surface or "maxX"
         patches = self._boundary_blocks(data)
@@ -468,14 +508,24 @@ class BlastViewerWidget(QWidget):
                 self._draw_preview_faces(self._mesh_bounds)
             return
         drawn = False
+        selected_count = None
+        reduction = self._patch_reduction(selected) if self.surface_quantity in ("peak", "impulse") else None
         for name, mesh in patches:
             if name == selected:
+                selected_count = mesh.n_cells
                 scalars = None
-                for candidate in ("p", "overpressure"):
-                    if candidate in mesh.array_names:
-                        scalars = candidate
-                        break
-                shown = "Pressure [Pa]" if scalars == "p" else None
+                shown = None
+                if reduction is not None and reduction["count"] == mesh.n_cells:
+                    array_name = "peak_kPa" if self.surface_quantity == "peak" else "impulse_kPa_ms"
+                    mesh.cell_data[array_name] = reduction["values"]
+                    scalars = array_name
+                    shown = reduction["title"]
+                else:
+                    for candidate in ("p", "overpressure"):
+                        if candidate in mesh.array_names:
+                            scalars = candidate
+                            break
+                    shown = "Pressure [Pa]" if scalars == "p" else None
                 self._plotter.add_mesh(
                     mesh,
                     scalars=scalars,
@@ -502,8 +552,11 @@ class BlastViewerWidget(QWidget):
                 )
         if not drawn and self._mesh_bounds:
             self._draw_preview_faces(self._mesh_bounds)
+        caption = f"{selected} wall    pressure at t={float(time_value):.5g} s"
+        if reduction is not None and selected_count is not None and reduction["count"] == selected_count:
+            caption = reduction["caption"]
         self._plotter.add_text(
-            f"{selected} wall    pressure at t={float(time_value):.5g} s",
+            caption,
             position="upper_left",
             font_size=12,
             color="black",

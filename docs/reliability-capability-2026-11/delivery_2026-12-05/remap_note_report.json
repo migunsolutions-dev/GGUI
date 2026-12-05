@@ -1,0 +1,35 @@
+{
+  "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_2D_valRemap_20261113_153140",
+  "times": "Source physical time: 0.0001089 s\nTarget physical time: 0.0001089 s\nPhysical time offset: 0.0001089 s\nOpenFOAM source/target: 0.0001089 s / 0 s\nDelta t: 0 s\nPhysical remap radius: 0.5 m",
+  "status": "The destination product fraction is identically zero. This handoff stores the transferred mixture in the air density and does not keep a product phase, so the product-mass difference is that representation. The total-mass row compares the densities that were written.",
+  "table": [
+    [
+      "Represented volume",
+      "0.5131 m\u00b3",
+      "0.5131 m\u00b3",
+      "0 m\u00b3",
+      "+0.00%"
+    ],
+    [
+      "Total mass",
+      "1.25 kg",
+      "1.198 kg",
+      "-0.05116 kg",
+      "-4.09%"
+    ],
+    [
+      "Total energy",
+      "3.033e+06 J",
+      "2.852e+06 J",
+      "-1.812e+05 J",
+      "-5.97%"
+    ],
+    [
+      "Product mass",
+      "0.5854 kg",
+      "0 kg",
+      "-0.5854 kg",
+      "-100.00%"
+    ]
+  ]
+}

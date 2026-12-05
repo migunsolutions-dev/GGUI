@@ -3741,6 +3741,10 @@ class BlastFoamApp(QMainWindow):
             status = "interrupted"
         else:
             status = "failed"
+        if success and case_dir:
+            from validation.probes import write_sampled_probes
+
+            write_sampled_probes(case_dir)
         runtime = clock_time_s(case_dir) if case_dir else None
         reached = None
         if row is not None and case_dir:
@@ -3789,6 +3793,10 @@ class BlastFoamApp(QMainWindow):
             if callable(refresh_2d):
                 refresh_2d()
 
+        if success and finished_mode == "3D" and finished_case_dir:
+            from validation.probes import write_sampled_probes
+
+            write_sampled_probes(finished_case_dir)
         if success:
             cleanup_eligible = bool(
                 finished_mode in ("2D", "3D")

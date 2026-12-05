@@ -144,6 +144,66 @@ class BurstPanelTests(unittest.TestCase):
         self.assertIsNone(first_opening([(0.0, 101325.0), (1e-5, 103000.0)], 101325.0))
         self.assertEqual(first_opening([(0.0, 101325.0), (1e-5, 180000.0)], 101325.0), 1e-5)
 
+    def test_opening_time_is_the_panel_criterion_not_a_downstream_rise(self):
+        from validation.burst_panel import criterion_value, first_criterion_time, relief_side_points
+        from validation.surface_loads import reduce_pressure_history
+
+        self.assertEqual(criterion_value(250000.0, 101325.0, use_delta=False), 250000.0)
+        self.assertAlmostEqual(criterion_value(250000.0, 101325.0, use_delta=True), 148675.0)
+        samples = [
+            (0.0, 101325.0, 101325.0),
+            (1e-7, 250000.0, 101325.0),
+            (2e-7, 250000.0, 155000.0),
+        ]
+        self.assertEqual(first_criterion_time(samples, 200000.0, use_delta=False), 1e-7)
+        self.assertIsNone(first_criterion_time(samples, 1.0e12, use_delta=False))
+        sides = relief_side_points((0.0, 0.0, 0.0), (0.08, 0.08, 0.08), 0.005)
+        self.assertAlmostEqual(sides["upstream"][0], 0.055)
+        self.assertAlmostEqual(sides["downstream"][0], 0.065)
+        history = reduce_pressure_history([0.0, 1e-5, 2e-5], [101325.0, 201325.0, 301325.0], 101325.0)
+        self.assertAlmostEqual(history.peak_gauge_pa, 200000.0)
+        self.assertAlmostEqual(history.impulse_pa_s, 2.0)
+        self.assertTrue(history.truncated)
+        returned = reduce_pressure_history([0.0, 1e-5, 2e-5], [101325.0, 201325.0, 101325.0], 101325.0)
+        self.assertFalse(returned.truncated)
+        self.assertAlmostEqual(returned.impulse_pa_s, 1.0)
+
+    def test_startup_buffer_keeps_one_cell_inside_a_free_boundary(self):
+        from types import SimpleNamespace
+
+        from generator_3d import bounded_startup_buffer
+
+        short = SimpleNamespace(
+            charge_shape="Sphere",
+            mass_kg=0.05,
+            rho_charge=1630.0,
+            cell_size=0.005,
+            charge_center=(0.04, 0.04, 0.04),
+            min_point=(0.0, 0.0, 0.0),
+            max_point=(0.08, 0.08, 0.08),
+        )
+        self.assertEqual(bounded_startup_buffer(short, 5), 3)
+        wide = SimpleNamespace(
+            charge_shape="Sphere",
+            mass_kg=1.0,
+            rho_charge=1630.0,
+            cell_size=0.05,
+            charge_center=(0.0, 0.0, 0.0),
+            min_point=(-2.0, -2.0, -2.0),
+            max_point=(2.0, 2.0, 2.0),
+        )
+        self.assertEqual(bounded_startup_buffer(wide, 5), 5)
+        on_wall = SimpleNamespace(
+            charge_shape="Hemisphere",
+            mass_kg=1.0,
+            rho_charge=1630.0,
+            cell_size=0.05,
+            charge_center=(0.0, 0.0, 0.0),
+            min_point=(-2.0, -2.0, 0.0),
+            max_point=(2.0, 2.0, 2.0),
+        )
+        self.assertEqual(bounded_startup_buffer(on_wall, 5), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

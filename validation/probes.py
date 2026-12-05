@@ -266,6 +266,97 @@ def peak_and_impulse(
     return peak, impulse
 
 
+def _centres_from_reader(case_dir: str, time_value: float):
+    """Cell centres and pressure from the OpenFOAM reader when the case has no C file."""
+    try:
+        import pyvista as pv
+    except Exception:
+        return None, None
+    foam = os.path.join(case_dir, "case.foam")
+    if not os.path.isfile(foam):
+        try:
+            with open(foam, "w", encoding="utf-8") as handle:
+                handle.write("")
+        except OSError:
+            return None, None
+    try:
+        reader = pv.POpenFOAMReader(foam)
+        if not reader.time_values:
+            return None, None
+        chosen = min(reader.time_values, key=lambda item: abs(float(item) - time_value))
+        if abs(float(chosen) - time_value) > 1e-8:
+            return None, None
+        reader.set_active_time_value(chosen)
+        data = reader.read()
+        mesh = data["internalMesh"] if isinstance(data, pv.MultiBlock) else data
+        if mesh is None or "p" not in mesh.array_names:
+            return None, None
+        return mesh.cell_centers().points, mesh.get_array("p")
+    except Exception:
+        return None, None
+
+
+def write_sampled_probes(case_dir: str) -> str:
+    """Write probes3d/p from the saved cell fields when the solver did not write probes.
+
+    3D AMR leaves the probe points in ggui_probes.json and does not run the
+    probes function object. Each written time contributes the pressure of the
+    nearest cell. An existing solver probe file is left unchanged.
+    """
+    import json
+
+    import numpy as np
+
+    from validation.spatial import list_saved_times, read_cell_centres, read_vol_field
+
+    note_path = os.path.join(case_dir or "", "ggui_probes.json")
+    if not os.path.isfile(note_path) or probe_time_files(case_dir, "probes3d", "p"):
+        return ""
+    try:
+        with open(note_path, encoding="utf-8") as handle:
+            note = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return ""
+    points = note.get("probeLocations") or []
+    if not points:
+        return ""
+    rows = []
+    for time_value, label in list_saved_times(case_dir):
+        centres = read_cell_centres(case_dir, label)
+        pressure = read_vol_field(case_dir, label, "p")
+        if centres is None or pressure is None:
+            centres, pressure = _centres_from_reader(case_dir, float(time_value))
+        if centres is None or pressure is None:
+            continue
+        count = min(len(centres), len(pressure))
+        if count < 1:
+            continue
+        values = []
+        xyz = np.asarray(centres[:count], dtype=float)
+        for point in points:
+            target = np.asarray(point, dtype=float)
+            delta = xyz - target
+            index = int(np.argmin(np.einsum("ij,ij->i", delta, delta)))
+            values.append(float(pressure[index]))
+        rows.append((float(time_value), values))
+    if not rows:
+        return ""
+    directory = os.path.join(case_dir, "postProcessing", "probes3d", "0")
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, "p")
+    lines = []
+    for index, point in enumerate(points):
+        lines.append(
+            f"# Probe {index} ({float(point[0]):.6g} {float(point[1]):.6g} {float(point[2]):.6g})"
+        )
+    lines.append("# Time" + "".join(f"{index:12d}" for index in range(len(points))))
+    for time_value, values in rows:
+        lines.append(f"{time_value:.12g}" + "".join(f"{value:16.6g}" for value in values))
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return path
+
+
 def standoff_m(gauge_xyz: Tuple[float, float, float], charge_xyz: Tuple[float, float, float]) -> float:
     dx = float(gauge_xyz[0]) - float(charge_xyz[0])
     dy = float(gauge_xyz[1]) - float(charge_xyz[1])

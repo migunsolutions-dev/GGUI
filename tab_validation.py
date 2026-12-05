@@ -2277,6 +2277,7 @@ class TabValidation(QWidget):
             energy = remap_engine.conserved_on_common_volume(
                 "Total energy", [], [], [], [], geometry=geometry
             )
+        note = ""
         if a_s.size >= 2 and a_t.size >= 2 and rho_s.size >= 2:
             product_s = rho_sv * np.interp(rho_s, a_s, a_sv)
             product_t = rho_tv * np.interp(rho_t, a_t, a_tv)
@@ -2284,11 +2285,18 @@ class TabValidation(QWidget):
                 "Product mass", rho_s, product_s, rho_t, product_t, geometry=geometry
             )
             curves["Product mass"] = remap_engine.compare_cumulative(rho_s, product_s, rho_t, product_t)
+            if np.nanmax(np.abs(a_tv)) <= 1.0e-12 and np.nanmax(np.abs(a_sv)) > 1.0e-8:
+                note = (
+                    "The destination product fraction is identically zero. "
+                    "This handoff stores the transferred mixture in the air density and does not keep a product phase, "
+                    "so the product-mass difference is that representation. "
+                    "The total-mass row compares the densities that were written."
+                )
         else:
             product = remap_engine.conserved_on_common_volume(
                 "Product mass", [], [], [], [], geometry=geometry
             )
-        return (volume, mass, energy, product), "", curves
+        return (volume, mass, energy, product), note, curves
 
     def _draw_remap(self) -> None:
         ax = self.plot_canvas.axes
@@ -2395,8 +2403,9 @@ class TabValidation(QWidget):
             conserved, conserve_note, curves = self._conservation_rows(
                 src, st, target, tt, centre, ray, src_dim, tgt_dim
             )
-            if conserve_note and not status_text:
-                status_text, status_level = conserve_note, "warning"
+            if conserve_note:
+                status_text = f"{status_text} {conserve_note}".strip()
+                status_level = status_level or "info"
             self._remap_cache[cache_key] = (cmp, r_max, status_text, status_level, conserved, curves)
         if status_text:
             self._set_status(status_text, status_level)

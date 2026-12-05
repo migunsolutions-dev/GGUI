@@ -142,6 +142,164 @@ def _floats(line: str) -> List[float]:
     return [float(part) for part in line.split()]
 
 
+@dataclass(frozen=True)
+class PatchLoad:
+    """One face of a wall, reduced over the written times."""
+
+    peak_gauge_pa: float
+    impulse_pa_s: float
+    truncated: bool
+
+
+def reduce_pressure_history(
+    times: Sequence[float],
+    pressure_pa: Sequence[float],
+    p_atm: float,
+) -> PatchLoad:
+    """Peak gauge pressure and the positive-phase impulse through the written record.
+
+    The impulse is the trapezium integral of gauge pressure while it is above
+    the atmosphere. ``truncated`` is true when the last sample is still above
+    the atmosphere, so the record does not contain the end of the positive phase.
+    """
+    order = np.argsort(np.asarray(times, dtype=float))
+    clock = np.asarray(times, dtype=float)[order]
+    pressure = np.asarray(pressure_pa, dtype=float)[order]
+    if clock.size == 0 or clock.size != pressure.size or not np.all(np.isfinite(clock)):
+        raise ValueError("a pressure history needs finite times")
+    if not np.all(np.isfinite(pressure)):
+        raise ValueError("a pressure history needs finite pressures")
+    gauge = pressure - float(p_atm)
+    impulse = 0.0
+    for index in range(clock.size - 1):
+        step = float(clock[index + 1] - clock[index])
+        if step < 0.0:
+            raise ValueError("pressure times are not increasing")
+        left = max(float(gauge[index]), 0.0)
+        right = max(float(gauge[index + 1]), 0.0)
+        impulse += 0.5 * (left + right) * step
+    return PatchLoad(
+        peak_gauge_pa=float(np.max(gauge)),
+        impulse_pa_s=float(impulse),
+        truncated=bool(float(gauge[-1]) > 0.0),
+    )
+
+
+def _patch_block(text: str, patch: str) -> str:
+    import re
+
+    match = re.search(rf"(?m)^[ \t]*{re.escape(patch)}[ \t]*\n[ \t]*\{{", text)
+    if match is None:
+        return ""
+    depth = 1
+    cursor = match.end()
+    while cursor < len(text) and depth:
+        if text[cursor] == "{":
+            depth += 1
+        elif text[cursor] == "}":
+            depth -= 1
+        cursor += 1
+    return text[match.end() : cursor - 1]
+
+
+def read_patch_scalar(text: str, patch: str) -> Optional[np.ndarray]:
+    """Face values of one boundary patch. None when the patch is absent."""
+    import re
+
+    block = _patch_block(text, patch)
+    if not block:
+        return None
+    listed = re.search(
+        r"nonuniform\s+List<scalar>\s+(\d+)\s*\((.*?)\)",
+        block,
+        re.DOTALL,
+    )
+    if listed is not None:
+        count = int(listed.group(1))
+        values = np.fromstring(listed.group(2), sep=" ")
+        if values.size != count:
+            return None
+        return values
+    uniform = re.search(r"(?<![A-Za-z])value\s+uniform\s+([^;]+);", block)
+    if uniform is None:
+        return None
+    try:
+        value = float(uniform.group(1).split()[0])
+    except ValueError:
+        return None
+    return np.array([value], dtype=float)
+
+
+def patch_type(text: str, patch: str) -> str:
+    import re
+
+    block = _patch_block(text, patch)
+    match = re.search(r"type\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", block)
+    return match.group(1) if match else ""
+
+
+def reflecting_wall(velocity_type: str) -> bool:
+    """A slip or no-slip wall reflects. A transmitting face does not."""
+    return velocity_type.strip().lower() in {"slip", "noslip", "fixedvalue"}
+
+
+def patch_pressure_series(case_dir: str, patch: str):
+    """Written boundary pressure for one patch, oldest time first.
+
+    Returns times, an array shaped (time, face), and the velocity patch type.
+    Faces keep the order written in the field file. A time whose face count
+    differs from the first sample is omitted.
+    """
+    import os
+
+    from validation.spatial import list_saved_times, read_text
+
+    samples = []
+    for time_value, label in list_saved_times(case_dir):
+        path = os.path.join(case_dir, label, "p")
+        if not os.path.isfile(path):
+            continue
+        values = read_patch_scalar(read_text(path), patch)
+        if values is None or values.size == 0:
+            continue
+        samples.append((float(time_value), values))
+    width = 0
+    for _time_value, values in samples:
+        if values.size > width:
+            width = int(values.size)
+    times: List[float] = []
+    rows: List[np.ndarray] = []
+    for time_value, values in samples:
+        if values.size == 1 and width > 1:
+            values = np.full(width, float(values[0]))
+        if int(values.size) != width:
+            continue
+        times.append(time_value)
+        rows.append(values)
+    velocity = ""
+    for label in ("0", "0.orig"):
+        path = os.path.join(case_dir, label, "U")
+        if os.path.isfile(path):
+            velocity = patch_type(read_text(path), patch)
+            break
+    if not rows:
+        return [], np.zeros((0, 0)), velocity
+    return times, np.vstack(rows), velocity
+
+
+def reduce_patch(
+    times: Sequence[float],
+    pressure_pa: np.ndarray,
+    p_atm: float,
+) -> List[PatchLoad]:
+    if pressure_pa.ndim != 2 or pressure_pa.shape[0] != len(times):
+        raise ValueError("pressure must be one row per written time")
+    return [
+        reduce_pressure_history(times, pressure_pa[:, face], p_atm)
+        for face in range(pressure_pa.shape[1])
+    ]
+
+
 def reconstruct_loads_k(path: str) -> List[Tuple[int, Tuple[int, int, int, int], List[Tuple[float, float]]]]:
     """Return (curve id, node ids, [(time, pressure), ...]) for each segment."""
     with open(path, encoding="utf-8") as handle:

@@ -1,0 +1,24 @@
+{
+  "identity": "251f377df1c9be7c",
+  "supports": true,
+  "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_204635",
+  "rows": [
+    {
+      "name": "Run 1",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_204635",
+      "fingerprint": "251f377df1c9be7c",
+      "mesh": "amr"
+    }
+  ],
+  "new_cases": [],
+  "field": {
+    "path": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\delivery_2026-12-05\\amr_field.png",
+    "dark_fraction": 0.009766699680862771,
+    "shape": [
+      351,
+      932,
+      3
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "closed_status": "Done",
+  "closed_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_205211",
+  "closed_opening": null,
+  "open_status": "Done",
+  "open_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_205910",
+  "open_opening": [
+    6.66667e-08,
+    "Panel opened"
+  ],
+  "open_evidence": {
+    "time_s": 6.66667e-08,
+    "criterion": "pBurst",
+    "pBurst_Pa": 200000.0,
+    "useDelta": false,
+    "evidence": "first probe sample at the panel centre where the larger side pressure exceeds pBurst (200000 Pa). pRef is not subtracted."
+  }
+}

@@ -72,6 +72,66 @@ def effective_charge_refine(inputs) -> int:
     return user_level
 
 
+def _charge_radius_m(inputs) -> float:
+    shape = getattr(inputs, "charge_shape", "")
+    mass_kg = float(getattr(inputs, "mass_kg", 0.0) or 0.0)
+    rho = float(getattr(inputs, "rho_charge", 0.0) or 0.0) or 1600.0
+    if rho <= 0.0:
+        rho = 1600.0
+    volume = mass_kg / rho if rho else 0.0
+    if shape == "Sphere" and volume > 0.0:
+        return ((3.0 * volume) / (4.0 * math.pi)) ** (1.0 / 3.0)
+    if shape == "Hemisphere" and volume > 0.0:
+        return ((3.0 * volume) / (2.0 * math.pi)) ** (1.0 / 3.0)
+    if shape == "Cylinder":
+        radius = float(getattr(inputs, "cylinder_radius", 0.0) or 0.0)
+        if radius <= 0.0:
+            radius = float(getattr(inputs, "charge_capture_radius", 0.0) or 0.0)
+        return radius
+    return 0.0
+
+
+def bounded_startup_buffer(inputs, requested: int) -> int:
+    """Keep startup refinement off a boundary the charge does not already touch.
+
+    ``setRefinedFields`` grows the charge by this many base cells and then
+    refines that whole region. On the 16-cell acceptance domain a buffer of 5
+    reached every boundary. The first 3D unrefine of that region collapsed a
+    face and blastFoam aborted in ``fvPatch::nf``. A buffer that leaves one
+    base cell of the original mesh outside the refined region     unrefines and
+    runs. A gap of one base cell or less means the charge already lies on that
+    boundary, as a hemisphere or the building tutorial charge does, and that
+    side is not used to reduce the buffer.
+    """
+    requested = max(0, int(requested))
+    cell = float(getattr(inputs, "cell_size", 0.0) or 0.0)
+    if requested == 0 or cell <= 0.0:
+        return requested
+    radius = _charge_radius_m(inputs)
+    if radius <= 0.0:
+        return requested
+    centre = getattr(inputs, "charge_center", None)
+    low = getattr(inputs, "min_point", None)
+    high = getattr(inputs, "max_point", None)
+    if not centre or not low or not high:
+        return requested
+    gaps = []
+    for axis in range(3):
+        for gap in (
+            (float(centre[axis]) - float(low[axis]) - radius) / cell,
+            (float(high[axis]) - float(centre[axis]) - radius) / cell,
+        ):
+            # A gap of one base cell or less means the charge already lies against
+            # that boundary. A hemisphere on the ground, and the building tutorial
+            # charge, are in that position and keep the requested buffer.
+            if gap > 1.0:
+                gaps.append(gap)
+    if not gaps:
+        return requested
+    allowed = max(0, int(math.floor(min(gaps))) - 1)
+    return min(requested, allowed)
+
+
 def check_coarse_mesh_would_fail(inputs) -> Optional[str]:
     """Fail-fast: if no startup charge refinement and base mesh is too coarse to capture
     the charge by center-based selection, return an error message; else return None.
@@ -2020,13 +2080,14 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
         from validation.burst_panel import (
             create_baffles_dict,
             criterion_description,
-            relief_plane,
+            relief_side_points,
             topo_set_dict,
         )
 
         use_delta = bool(getattr(inputs, "relief_use_delta", False))
         cell = max(float(inputs.cell_size), 1e-9)
-        plane = relief_plane(inputs.min_point, inputs.max_point, cell)
+        sides = relief_side_points(inputs.min_point, inputs.max_point, cell)
+        plane = sides["plane"]
         xmin, ymin, zmin = (float(v) for v in inputs.min_point)
         xmax, ymax, zmax = (float(v) for v in inputs.max_point)
         box = (
@@ -2059,7 +2120,8 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
                     "partialBurst": bool(inputs.relief_partial),
                     "zone": inputs.relief_zone,
                     "plane_x_m": plane,
-                    "downstream": [plane + cell, 0.5 * (ymin + ymax), 0.5 * (zmin + zmax)],
+                    "upstream": list(sides["upstream"]),
+                    "downstream": list(sides["downstream"]),
                     "p_atm": float(getattr(inputs, "p_atm", 101325.0)),
                 },
                 handle,
@@ -2548,7 +2610,10 @@ regions ( );
             else:
                 region_str = f"cylinderToCell {{ p1 ({p1[0]:.6g} {p1[1]:.6g} {p1[2]:.6g}); p2 ({p2[0]:.6g} {p2[1]:.6g} {p2[2]:.6g}); radius {r:.6g}; fieldValues ( volScalarFieldValue alpha.c4 1 ); }}"
 
-        n_buf = getattr(inputs, "buffer_layers", 2)
+        n_buf = int(getattr(inputs, "buffer_layers", 2))
+        if apply_refine_in_region:
+            n_buf = bounded_startup_buffer(inputs, n_buf)
+        self._startup_buffer_written = n_buf
         sf = self._foam_header("setFieldsDict", "dictionary", "system") + f"""
 fields (alpha.c4);
 nBufferLayers {n_buf};
@@ -3865,7 +3930,39 @@ if __name__ == "__main__":
             "",
             "// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //",
         ]
-        probe_pts = tuple(getattr(inputs, "probe_points", ()) or ())
+        probe_pts = list(getattr(inputs, "probe_points", ()) or ())
+        if getattr(inputs, "relief_enabled", False):
+            from validation.burst_panel import relief_side_points
+
+            sides = relief_side_points(inputs.min_point, inputs.max_point, inputs.cell_size)
+            for extra in (sides["upstream"], sides["downstream"]):
+                if not any(
+                    abs(float(pt[0]) - extra[0]) < 0.25 * float(inputs.cell_size)
+                    and abs(float(pt[1]) - extra[1]) < 0.25 * float(inputs.cell_size)
+                    and abs(float(pt[2]) - extra[2]) < 0.25 * float(inputs.cell_size)
+                    for pt in probe_pts
+                ):
+                    probe_pts.append(extra)
+        probe_pts = tuple(probe_pts)
+        amr_mesh = getattr(inputs, "enable_dyn_refine", None) is True
+        if amr_mesh and probe_pts:
+            import json
+            with open(os.path.join(case_dir, "ggui_probes.json"), "w", encoding="utf-8") as handle:
+                json.dump(
+                    {
+                        "probeLocations": [list(pt) for pt in probe_pts],
+                        "reason": (
+                            "3D AMR does not run the probes function object. "
+                            "probes::updateMesh builds a cell tree during unrefine and the "
+                            "installed solver aborts there. The points are sampled from the "
+                            "written pressure field after the run."
+                        ),
+                    },
+                    handle,
+                    indent=2,
+                )
+                handle.write("\n")
+            probe_pts = ()
         probe_fields = tuple(getattr(inputs, "probe_fields", ("p",)) or ("p",))
         if "p" not in probe_fields:
             probe_fields = ("p",) + probe_fields
@@ -3877,7 +3974,7 @@ if __name__ == "__main__":
             impulse=want_impulse or peaks,
             overpressure=peaks or bool(getattr(inputs, "write_arrival", False)),
             dynamic_pressure=want_dyn,
-            peaks=peaks,
+            peaks=peaks and not amr_mesh,
         )
         probes_block = ""
         if probe_pts:
@@ -3897,7 +3994,11 @@ if __name__ == "__main__":
                 "        );\n    }\n"
             )
         surfaces_block = ""
-        if bool(getattr(inputs, "write_surfaces", True)) and not getattr(inputs, "relief_enabled", False):
+        if (
+            bool(getattr(inputs, "write_surfaces", True))
+            and not getattr(inputs, "relief_enabled", False)
+            and not amr_mesh
+        ):
             planes = list(getattr(inputs, "surface_planes", ()) or ())
             if not planes:
                 ox, oy, oz = section_plane_point(

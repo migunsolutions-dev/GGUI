@@ -1906,6 +1906,11 @@ class TabGeneral3D(QWidget):
             return
         self.viewer.selected_surface = self.combo_surface.currentText()
         quantity = self.combo_load_quantity.currentText()
+        self.viewer.surface_quantity = {
+            "Peak reflected overpressure": "peak",
+            "Positive-phase impulse": "impulse",
+        }.get(quantity, "pressure")
+        self.viewer.surface_p_atm = float(self.p0.value()) if hasattr(self, "p0") else 101325.0
         titles = {
             "Peak reflected overpressure": "Peak reflected overpressure [kPa]",
             "Positive-phase impulse": "Positive-phase impulse [kPa·ms]",

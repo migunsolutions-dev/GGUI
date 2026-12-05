@@ -1143,6 +1143,9 @@ def measure_case(case_dir: str) -> Optional[Dict[str, Any]]:
             "unrefine_threshold": _foam_number(dynamic, "unrefineLevel"),
             "max_cells": _foam_number(dynamic, "maxCells"),
         }
+        # The generator omits maxCells when it is the 200000000 default, matching building3D.
+        if amr["max_cells"] is None:
+            amr["max_cells"] = 200000000
         if any(value is None for value in amr.values()):
             return None
         record["max_level"] = int(amr["max_level"])

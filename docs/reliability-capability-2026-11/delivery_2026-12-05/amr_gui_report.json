@@ -1,0 +1,23 @@
+{
+  "rows": [
+    {
+      "name": "Run 1",
+      "status": "completed",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_3D_20261205_204635",
+      "fingerprint": "",
+      "mesh": "amr"
+    }
+  ],
+  "setfields_buffer": true,
+  "probes_in_control": false,
+  "fieldminmax": false,
+  "surfaces": false,
+  "ended": true,
+  "unrefined": true,
+  "fatal": false,
+  "probe_locations": [
+    "0.07 0.04 0.04"
+  ],
+  "probe_samples": 9,
+  "probe_last": 2119990.0
+}
