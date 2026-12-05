@@ -825,7 +825,7 @@ class SolverRunner(QThread):
 
         try:
             execution = build_execution_plan(
-                self.win_case_dir, self.cores, self.intent, verify_restart=True
+                self.win_case_dir, self.cores, self.intent
             )
         except ExecutionPreparationError as exc:
             self.status_signal.emit(str(exc))

@@ -1,5 +1,7 @@
 # Continuation checkpoint — 2026-11-10
 
+The current Stage 2 decision list is the status section at the top of `STAGE2.md` (5 Dec 2026). This file is the 10 Nov checkpoint. It does not cancel later measurements recorded there.
+
 Stage 1 is **paused, not completed**. Stage 2 has started. Do not close Stage 1 by finishing its remaining checks, and do not consolidate branches.
 
 ## Repository

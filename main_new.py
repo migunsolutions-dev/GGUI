@@ -2995,7 +2995,6 @@ class BlastFoamApp(QMainWindow):
                 case_dir,
                 max(1, int(self.tab_3d.spin_cores.value())),
                 ExecutionIntent.ONE_STEP_RESUME,
-                verify_restart=True,
             )
             start_time = float(execution.latest_time or 0.0)
             one_step_end = start_time + delta_t

@@ -1,0 +1,106 @@
+{
+  "radius_m": 0.06641271894185598,
+  "density_kg_m3": 1630.0,
+  "requested_mass_kg": 1.0,
+  "cases": [
+    {
+      "name": "hemi3d_mass_dx002",
+      "gui_legal": true,
+      "centre": [
+        0.1,
+        0.1,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "measure": {
+        "alpha": "nonuniform",
+        "rho": "uniform",
+        "volume": "nonuniform",
+        "centres": "nonuniform",
+        "cells": 8000,
+        "charge_cells": 80,
+        "represented_mass_kg": 1.0432000000000017,
+        "mass_error": 0.04320000000000168,
+        "rho_min": 1630.0,
+        "rho_max": 1630.0,
+        "charge_cells_below_plane": 0,
+        "cell_centres_inside_ball": 80,
+        "cell_centres_inside_ball_below_plane": 0,
+        "solver_selected_cells": 80,
+        "solver_set_volume_m3": 0.00064,
+        "solver_set_mass_kg": null,
+        "solver_mass_warning_percent": null
+      }
+    },
+    {
+      "name": "hemi3d_mass_dx001",
+      "gui_legal": true,
+      "centre": [
+        0.1,
+        0.1,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "measure": {
+        "alpha": "nonuniform",
+        "rho": "uniform",
+        "volume": "nonuniform",
+        "centres": "nonuniform",
+        "cells": 64000,
+        "charge_cells": 604,
+        "represented_mass_kg": 0.9845200000000088,
+        "mass_error": -0.015479999999991167,
+        "rho_min": 1630.0,
+        "rho_max": 1630.0,
+        "charge_cells_below_plane": 0,
+        "cell_centres_inside_ball": 604,
+        "cell_centres_inside_ball_below_plane": 0,
+        "solver_selected_cells": 604,
+        "solver_set_volume_m3": 0.000604,
+        "solver_set_mass_kg": null,
+        "solver_mass_warning_percent": null
+      }
+    },
+    {
+      "name": "hemi3d_clip_dx001",
+      "gui_legal": false,
+      "centre": [
+        0.2,
+        0.2,
+        0.2
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "measure": {
+        "alpha": "nonuniform",
+        "rho": "uniform",
+        "volume": "nonuniform",
+        "centres": "nonuniform",
+        "cells": 64000,
+        "charge_cells": 604,
+        "represented_mass_kg": 0.9845200000000088,
+        "mass_error": -0.015479999999991167,
+        "rho_min": 1630.0,
+        "rho_max": 1630.0,
+        "charge_cells_below_plane": 0,
+        "cell_centres_inside_ball": 1208,
+        "cell_centres_inside_ball_below_plane": 604,
+        "solver_selected_cells": 604,
+        "solver_set_volume_m3": 0.000604,
+        "solver_set_mass_kg": null,
+        "solver_mass_warning_percent": null
+      }
+    }
+  ]
+}

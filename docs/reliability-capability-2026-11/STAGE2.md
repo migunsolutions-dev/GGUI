@@ -1,6 +1,28 @@
 # Stage 2 — charge mesh and AMR
 
-Stage 1 is paused. This file records Stage 2 evidence. It does not close Stage 1.
+Stage 1 is paused. This file records Stage 2 evidence. It does not close Stage 1. The sections below are the investigation record. This status is the current decision list. A historical checkpoint does not reopen a closed measurement or authorize a deferred run.
+
+## Status — 5 Dec 2026
+
+Verified, with the limit stated:
+
+- 2D Sphere, Hemisphere, and Cylinder share Ideal-Gas and JWL. The level-4 JWL hemisphere `hemi_ref_L4` finished at 100 µs. Startup level and runtime `maxRefinement` are both 4, counted from the base mesh. Represented mass stays 1.00181 kg until products leave the domain. This is one charge, not a general accuracy claim.
+- Repeatability of interval 3 and interval 12, three fresh runs each, to 40 µs. The three interval-3 histories match each other, and the three interval-12 histories match each other. Interval 12 is faster and its peaks differ from interval 3. That comparison is repeatability, not numerical convergence and not a physical validation. The default interval stays 3.
+- `beginUnrefine`, a higher unrefine threshold, a wider domain, runtime buffer 6, and base cell = D were measured. None of them replaced the defaults. The density-residual threshold cannot release the wake and keep the front on this charge. No new coarsening rule was added.
+- The AMR restart crash, stale `tetBasePtIs` after opening a saved refined mesh, is fixed. Resumes of the completed interval-12 and 4D cases, and one interrupt/resume, exited 0 with probes left on. The October `probes::updateMesh` signal 11 stays the paused Stage 1 item.
+- A 3D hemisphere whose centre lies on one reflecting face is generated. `hemisphericalMassToCell` drops cells on the negative side of that face. Density stays 1630 kg/m³. The represented-mass error is the whole-cell stair step: 0.815 kg at 0.05 m (−18.5%, 4 cells), 1.0432 kg at 0.02 m (+4.32%, 80 cells), and 0.98452 kg at 0.01 m (−1.55%, 604 cells). An interior probe at 0.01 m kept 604 of 1208 ball centres and filled none below the plane. That is mass geometry on these meshes, not a blast-solution claim. The 2D dictionary does not write a normal.
+- One short fixed-mesh hemisphere was run from the existing controls. Domain 0.2 m, cell 0.01 m, 20×20×20, 604 charge cells, 0.98452 kg. Initialize, Run, Interrupt, and Resume were used. The first solve wrote times through 15.677 µs. Resume opened that time and reached 15.970 µs. The OpenFOAM reader then reported 8000 cells at 15.970 µs. This is an early-time control check, not a validation window.
+- `SolverRunner` was passing `verify_restart` to `build_execution_plan`, which does not take that argument. The worker thread raised `TypeError` and the process aborted with `0xC0000409` before `blastFoam` started. The extra argument was removed. The same unused argument was removed from the one-step preparation call.
+
+Open. The decision each one still needs:
+- Numerical convergence. One fixed mesh at the current finest spacing, 320 by 320 to 40 µs, was described and explicitly deferred. It is not started. Starting it needs a request to spend that run. One such mesh would remove adaptation as a variable. It would not by itself prove convergence.
+- Coarsening behind an arbitrary front. The density-residual threshold is exhausted on the tested charge. A different indicator or a distance rule is a new mechanism and was not added.
+- The 84.8 MPa keep-seed pulse. It is real in the probe file and absent from the baseline. Its cause is not identified. `beginUnrefine` stays off. A diagnostic rerun is not required to keep that default.
+- Positive-phase impulse. Every impulse quoted through 40 µs is truncated. Closing the positive phase would be a longer run on a domain the wave has not left. It is not started.
+- Where the front sits between mesh updates. Saved times show the front inside the level-4 face at those writes. They do not show the interval between adaptations.
+- Physical agreement with the reference curves in the Validation tab. Not established. VIPER was not used to choose a mesh setting.
+
+Stage 2 is not complete while the deferred convergence comparison and the unsolved coarsening capability remain open. The Run Plan tab, new Validation views, and LS-DYNA export are other work.
 
 ## Written specification
 
@@ -515,4 +537,27 @@ Interrupt, resume, and a live time-slider check of the new 3D shape were not exe
 | Impulse through 40 µs | Truncated. Not the full positive phase |
 | Saved-time front coverage | Does not prove the front between adaptations |
 | One finer mesh | Not a convergence proof. The deferred fixed-mesh reference was not started |
-| Finer 3D mass check, interrupt/resume of the new shape | Not started |
+| Finer 3D mass check, interrupt/resume of the new shape | Mass measured at 0.02 m and 0.01 m. One short GUI run at 0.01 m, 604 charge cells. See the 5 Dec section |
+
+## 3D mass and a short run — 5 Dec
+
+The 0.05 m init is kept only as the coarse end of the stair step. It is not a case to solve. A run in this batch had to start from a charge of hundreds of cells and a mass within a few percent of 1 kg.
+
+Same 1 kg hemisphere, density 1630 kg/m³, centre on reflecting `minZ`, normal `(0 0 1)`. New directories under `Work\_ggui_stage2`. `blockMesh` and `setRefinedFields -noRefine` only. No `blastFoam`. The field integral is `sum(alpha.c4 * rho.c4 * V)`. `rho.c4` is uniform 1630, including outside the charge. Explosive mass uses `alpha.c4`, and the charge cells are 1630 kg/m³. Nothing was rescaled. The script is `stage2_hemi3d_mass.py`. The numbers are `stage2_hemi3d_mass.json`.
+
+| Case | Cell | Mesh | Charge cells | Mass | Error | Below the plane |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hemi3d_ground_clip` | 0.05 m | 8³ | 4 | 0.815 kg | −18.5% | no cells exist below `minZ` |
+| `hemi3d_mass_dx002` | 0.02 m | 20³ on a 0.4 m box | 80 | 1.0432 kg | +4.32% | 0 |
+| `hemi3d_mass_dx001` | 0.01 m | 40³ on a 0.4 m box | 604 | 0.98452 kg | −1.55% | 0 |
+| `hemi3d_clip_dx001` | 0.01 m | same box, centre moved to `(0.2 0.2 0.2)` | 604 | 0.98452 kg | −1.55% | 604 of 1208 ball centres are below the plane; none of them are filled |
+
+`hemi3d_clip_dx001` is not a GUI-legal setup. It is the same development probe as `hemi3d_clip_probe`, at the finer spacing. The selector still keeps one half. The mass error shrinks as the cell gets smaller, and it changes sign between 0.02 m and 0.01 m. That is the stair step. It is not a converged mass and it is not a reason to change density or to add 3D partial-cell.
+
+The short solve uses the 0.01 m spacing on a smaller box, so the charge is the same 604 cells and the mesh is 20×20×20 instead of 40³. `Case_3D_20261205_111612`. The Initialize button wrote `hemisphericalMassToCell`, normal `(0 0 1)`, and `setRefinedFields -noRefine`. The panel's planned count was 613. The solver selected 604, volume 0.000604 m³, mass 0.98452 kg. Fixed mesh, one core. End time stayed 0.03 s and was not reached. Writes were every step so a restart file existed within a few seconds of wall time. The physical window is about 16 µs, inside the charge transit, and it is not a pressure or impulse comparison.
+
+Run, Interrupt, and Resume went through the existing buttons. The first log opens `Create mesh for time = 0` and writes through 15.677 µs. Resume opens `Create mesh for time = 1.56765509643e-05` and the last written time is 15.970 µs. There is no `FOAM FATAL`. A later read of that case with the OpenFOAM reader reported 8000 cells at 15.970 µs. The 3D view has no time list; it follows the latest time. The pictures show the same 0.01 m setup, 8000 cells, Interrupted after the first stop and Done after the second, at 15.97 µs. The viewport in them is black, so they record the controls and the status line. The charge geometry is the dictionary, the init log, the solver log, and the reader counts.
+
+Before that run, Run aborted the process with `0xC0000409` and never started `blastFoam`. `SolverRunner.run` called `build_execution_plan(..., verify_restart=True)`. The function has no such parameter, so the worker raised `TypeError`. That argument was added in `e32e64e` and was not implemented. It is removed there and on the one-step preparation call. No label, default, or message was changed.
+
+Several earlier `Case_3D_20261205_110*` and `1110*` directories were 0.05 m inits with 4 charge cells, created while the abort was being traced. They were not solved and they are not results.
