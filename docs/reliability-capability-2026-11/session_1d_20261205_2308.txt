@@ -1,0 +1,15 @@
+Preserved from the Windows terminal that launched GGUI before this investigation.
+Launcher: python main_new.py
+Working directory: C:\Users\migun\Desktop\GGUI-runplan
+Checkout: feat/ig-isothermal-burst
+Commit: 3f9e9cca253bdc94a2f5943702831788c1b7ebc1
+Python: C:\Users\migun\AppData\Local\Programs\Python\Python312\python.exe 3.12.9
+
+The process returned to the prompt immediately after this traceback. No solver log was written.
+
+PS C:\Users\migun\Desktop\GGUI-runplan> python main_new.py
+Traceback (most recent call last):
+  File "C:\Users\migun\Desktop\GGUI-runplan\main_new.py", line 2103, in on_initialize_model_1d
+    from preparation_service_1d import prepare_native_1d_case
+ModuleNotFoundError: No module named 'preparation_service_1d'
+PS C:\Users\migun\Desktop\GGUI-runplan>
