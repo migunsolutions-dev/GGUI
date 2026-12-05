@@ -289,6 +289,12 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         guard_embedded_interactor(interactor, self)
         self._gl_info = register_viewer("AxisymmetricViewerWidget/2D", self, self._plotter)
 
+    def _replay_stored_preview(self) -> None:
+        data = self._last_preview_data
+        if not data:
+            return
+        self.update_axisymmetric_preview(*data)
+
     def set_viewport_active(self, active: bool) -> None:
         was_active = bool(self._viewport_active)
         super().set_viewport_active(active)

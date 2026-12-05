@@ -93,6 +93,27 @@ class GuiThreadAndLifecycleTests(unittest.TestCase):
         self.assertIs(seen["assert_ok"], False)
         viewer.shutdown_viewer()
 
+    def test_activating_2d_replays_the_four_part_preview(self):
+        viewer = AxisymmetricViewerWidget()
+        viewer.update_axisymmetric_preview(1.0, 2.0, {"shape": "sphere"}, [("East", 0.2, 0.1)])
+        viewer.set_viewport_active(True)
+        viewer.set_viewport_active(False)
+        viewer.set_viewport_active(True)
+        self.assertEqual(len(viewer._last_preview_data), 4)
+        viewer.shutdown_viewer()
+
+    def test_activating_3d_replays_the_three_part_preview(self):
+        from viewer_widget import BlastViewerWidget
+
+        viewer = BlastViewerWidget()
+        seen = []
+        viewer.update_preview = lambda *args: seen.append(args)
+        viewer._last_preview_data = ((0.0, 1.0, 0.0, 1.0, 0.0, 1.0), {}, [])
+        viewer.set_viewport_active(True)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(len(seen[0]), 3)
+        viewer.shutdown_viewer()
+
     def test_release_vtk_clears_plotter_without_permanent_shutdown(self):
         viewer = AxisymmetricViewerWidget()
         viewer.set_viewport_active(True)

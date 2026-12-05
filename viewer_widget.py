@@ -198,6 +198,20 @@ class BlastViewerWidget(QWidget):
         self._obstacle_actors.clear()
         self._probe_actors = []
 
+    def _replay_stored_preview(self) -> None:
+        """Redraw the preview stored by this viewer.
+
+        The 3D preview is ``(domain bounds, charge, obstacles)``. The
+        axisymmetric viewer stores ``(radius, height, charge, probes)`` and
+        overrides this method. Unpacking that four-part record into
+        ``update_preview`` raises TypeError on the GUI thread and ends the
+        process when the 2D tab is first shown.
+        """
+        data = self._last_preview_data
+        if not data:
+            return
+        self.update_preview(*data)
+
     def set_viewport_active(self, active: bool) -> None:
         """Create VTK only while shown; destroy it when the tab is hidden."""
         was_active = bool(self._viewport_active)
@@ -224,8 +238,8 @@ class BlastViewerWidget(QWidget):
             if self.is_simulating and self.current_case_dir:
                 self._last_refresh_time = None
                 self.refresh_view()
-            elif self._last_preview_data:
-                self.update_preview(*self._last_preview_data)
+            else:
+                self._replay_stored_preview()
 
     def shutdown_viewer(self) -> None:
         """Stop timers and close the VTK window while the Qt HWND is still valid."""
@@ -328,8 +342,7 @@ class BlastViewerWidget(QWidget):
         if self.is_simulating:
             self.force_refresh_view()
         else:
-            if self._last_preview_data:
-                self.update_preview(*self._last_preview_data)
+            self._replay_stored_preview()
 
     def set_obstacles(self, obstacles: List[ObstacleItem]):
         pass
@@ -624,7 +637,7 @@ class BlastViewerWidget(QWidget):
             return
         # In preview mode, redraw preview with current viewport options (no Initialize needed)
         if not self.is_simulating and self._last_preview_data:
-            self.update_preview(*self._last_preview_data)
+            self._replay_stored_preview()
             return
         if not self.is_simulating or not self.current_case_dir:
             return
