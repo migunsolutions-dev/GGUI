@@ -179,7 +179,10 @@ def main() -> int:
                 "measure": measure(os.path.join(ROOT, name), centre, radius),
             }
             report["cases"].append(item)
-        open(REPORT, "w", encoding="utf-8").write(json.dumps(report, indent=2))
+        destination = REPORT
+        if "--report" in sys.argv:
+            destination = sys.argv[sys.argv.index("--report") + 1]
+        open(destination, "w", encoding="utf-8").write(json.dumps(report, indent=2))
         print(json.dumps(report, indent=2))
         return 0
     jobs = []

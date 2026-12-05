@@ -1,12 +1,17 @@
 """Where the front sits between mesh updates, on the level-4 hemisphere.
 
-Open question: around 10 µs, where the saved write shows a ground lead of
-about 0.12 h0, does the front stay inside the level-4 outer face on the steps
-that do not update the mesh?
+blastFoam calls refineMesh, then advances time, then writes that time.
+A "Refined from" or "Unrefined from" line therefore belongs to the next
+"Time =" line, which is the mesh runTime.write() saves. The previous parser
+attached the line to the time before it.
+
+A later cell count is a check on that ordering. An unchanged count is not
+evidence that the refiner was idle: refine and unrefine can return to the
+same count. mesh.update() in this solver returns false and does not refine.
 
 The case is a copy of hemi_ref_L4. endTime is 12 µs and fields are written
-every step. The charge, the level-4 seed, and the AMR settings are unchanged.
-hemi_ref_L4 itself is not modified. This is one charge and one early window.
+every step. hemi_ref_L4 itself is not modified. This is one charge and the
+8 to 12 µs window.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ DEST = "hemi_front_steps"
 END_TIME = "1.2e-05"
 WINDOW = (8.0e-6, 1.2e-5)
 MIN_LEVEL4 = 4000
+SECTORS = ("ground", "axis", "mid")
 REPORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stage2_front_between.json")
 SAME_FILES = (
     os.path.join("constant", "dynamicMeshDict"),
@@ -125,29 +131,148 @@ def solve() -> dict:
     }
 
 
-def _step_marks(case_dir: str):
-    """Return saved-time -> whether that step logged a refine or unrefine."""
+def _endpoints(lines):
+    def pair(text):
+        parts = text.split()
+        return int(parts[2]), int(parts[4])
+
+    start, _end = pair(lines[0])
+    _start, end = pair(lines[-1])
+    return start, end
+
+
+def parse_solved_steps(log_text: str) -> dict:
+    """Attach each refiner message to the time written after it.
+
+    refineMesh runs before runTime++ and before runTime.write(). The cells
+    saved at "Time = t" are the cells the message just reported.
+    """
+    steps = []
+    pending = False
+    pending_lines = []
+    for raw in log_text.splitlines():
+        line = raw.strip()
+        if line.startswith("Time ="):
+            steps.append(
+                {
+                    "time_s": float(line.split("=", 1)[1]),
+                    "mesh_updated": pending,
+                    "update_lines": list(pending_lines),
+                }
+            )
+            pending = False
+            pending_lines = []
+        elif line.startswith("Refined from ") or line.startswith("Unrefined from "):
+            pending = True
+            pending_lines.append(line)
+    return {
+        "steps": steps,
+        "trailing_update": pending,
+        "log_has_end": "\nEnd\n" in log_text or log_text.rstrip().endswith("End"),
+        "log_has_fatal": "FOAM FATAL" in log_text,
+    }
+
+
+def _match_step(steps, time_value):
+    for step in steps:
+        if step["time_s"] == time_value:
+            return step
+    nearest = None
+    for step in steps:
+        err = abs(step["time_s"] - time_value)
+        if nearest is None or err < nearest[0]:
+            nearest = (err, step)
+    if nearest is not None and nearest[0] <= 1.0e-15:
+        return nearest[1]
+    return None
+
+
+def cell_count_cross_check(rows) -> dict:
+    """A new cell count must sit on the updated written time.
+
+    The same count can still be an update. That case is recorded and does
+    not fail this check.
+    """
+    violations = []
+    same_count_updates = []
+    changes = 0
+    for prev, row in zip(rows, rows[1:]):
+        if row["cells"] != prev["cells"]:
+            changes += 1
+            if not row["mesh_updated"]:
+                violations.append(
+                    {
+                        "time_s": row["time_s"],
+                        "previous_cells": prev["cells"],
+                        "cells": row["cells"],
+                    }
+                )
+        elif row["mesh_updated"]:
+            same_count_updates.append(row["time_s"])
+    logged = []
+    for row in rows:
+        if not row["mesh_updated"]:
+            continue
+        lines = row.get("update_lines") or []
+        if not lines:
+            logged.append({"time_s": row["time_s"], "reason": "update flag without a refiner line"})
+            continue
+        _start, end = _endpoints(lines)
+        if end != row["cells"]:
+            logged.append(
+                {
+                    "time_s": row["time_s"],
+                    "logged_cells": end,
+                    "written_cells": row["cells"],
+                }
+            )
+    return {
+        "cell_count_changes": changes,
+        "changes_without_update_tag": violations,
+        "updates_with_unchanged_count": same_count_updates,
+        "logged_count_mismatches": logged,
+        "ok": not violations and not logged,
+    }
+
+
+def coverage_result(measure: dict) -> dict:
+    """Separate a finished analysis from the front-coverage criterion."""
+    sectors = measure.get("sectors") or {}
+    outside_between = sum(item.get("outside_between", 0) for item in sectors.values())
+    outside_update = sum(item.get("outside_update", 0) for item in sectors.values())
+    evidence = bool(
+        measure.get("log_has_end")
+        and not measure.get("log_has_fatal")
+        and not measure.get("trailing_update")
+        and not measure.get("unmatched_times")
+        and measure.get("cross_check", {}).get("ok")
+        and set(sectors) == set(SECTORS)
+        and all(item.get("between", 0) > 0 and item.get("steps", 0) > 0 for item in sectors.values())
+    )
+    violation = outside_between > 0 or outside_update > 0
+    return {
+        "analysis_complete": bool(measure.get("saved_steps_in_window")),
+        "evidence_sufficient": evidence,
+        "coverage_violation": violation,
+        "outside_between": outside_between,
+        "outside_update": outside_update,
+        "criterion_passed": bool(evidence and not violation),
+    }
+
+
+def _sector_fields(report) -> dict:
+    return {
+        "front_h0": report["front_h0"],
+        "level4_outer_face_h0": report["level4_outer_face_h0"],
+        "lead_face_h0": report["lead_face_h0"],
+        "front_outside_level4_face": report["front_outside_level4_face"],
+    }
+
+
+def measure(case_dir: str | None = None) -> dict:
+    case_dir = case_dir or os.path.join(ROOT, DEST)
     log_path = os.path.join(case_dir, "log.blastFoam")
-    marks = {}
-    current = None
-    changed = False
-    with open(log_path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            if line.startswith("Time ="):
-                if current is not None:
-                    marks[current] = changed
-                current = float(line.split("=", 1)[1])
-                changed = False
-            elif line.startswith("Refined from") or line.startswith("Unrefined from"):
-                changed = True
-    if current is not None:
-        marks[current] = changed
-    return marks
-
-
-def measure() -> dict:
-    case_dir = os.path.join(ROOT, DEST)
-    marks = _step_marks(case_dir)
+    parsed = parse_solved_steps(open(log_path, encoding="utf-8", errors="replace").read())
     names = []
     for name in os.listdir(case_dir):
         try:
@@ -158,96 +283,136 @@ def measure() -> dict:
             names.append((value, name))
     names.sort()
     rows = []
-    outside_between = 0
-    outside_update = 0
-    min_between = None
-    min_update = None
+    unmatched = []
+    sector_summary = {
+        kind: {
+            "steps": 0,
+            "between": 0,
+            "update_steps": 0,
+            "outside_between": 0,
+            "outside_update": 0,
+            "min_lead_between": None,
+            "min_lead_update": None,
+        }
+        for kind in SECTORS
+    }
     for value, name in names:
+        step = _match_step(parsed["steps"], value)
+        if step is None:
+            unmatched.append(value)
+            continue
         mesh = load_mesh(os.path.join(case_dir, name))
-        ground = sector_report(mesh, "ground")
-        changed = marks.get(value, False)
-        lead = ground["lead_face_h0"]
-        outside = ground["front_outside_level4_face"]
-        if changed:
-            outside_update += int(outside)
-            min_update = lead if min_update is None else min(min_update, lead)
-        else:
-            outside_between += int(outside)
-            min_between = lead if min_between is None else min(min_between, lead)
+        sectors = {kind: _sector_fields(sector_report(mesh, kind)) for kind in SECTORS}
+        changed = step["mesh_updated"]
+        for kind, fields in sectors.items():
+            slot = sector_summary[kind]
+            slot["steps"] += 1
+            lead = fields["lead_face_h0"]
+            outside = fields["front_outside_level4_face"]
+            if changed:
+                slot["update_steps"] += 1
+                slot["outside_update"] += int(outside)
+                slot["min_lead_update"] = lead if slot["min_lead_update"] is None else min(slot["min_lead_update"], lead)
+            else:
+                slot["between"] += 1
+                slot["outside_between"] += int(outside)
+                slot["min_lead_between"] = lead if slot["min_lead_between"] is None else min(slot["min_lead_between"], lead)
         rows.append(
             {
                 "time_s": value,
                 "mesh_updated": changed,
-                "front_h0": ground["front_h0"],
-                "level4_outer_face_h0": ground["level4_outer_face_h0"],
-                "lead_face_h0": lead,
-                "front_outside_level4_face": outside,
+                "update_lines": step["update_lines"],
                 "cells": len(mesh["centres"]),
+                "sectors": sectors,
             }
         )
     baseline_mesh = load_mesh(os.path.join(ROOT, SOURCE, "1e-05"))
-    baseline = sector_report(baseline_mesh, "ground")
+    baseline = {kind: _sector_fields(sector_report(baseline_mesh, kind)) for kind in SECTORS}
+    baseline["cells"] = len(baseline_mesh["centres"])
     nearest = min(rows, key=lambda row: abs(row["time_s"] - 1.0e-5)) if rows else None
-    log_tail = open(os.path.join(case_dir, "log.blastFoam"), encoding="utf-8", errors="replace").read()[-500:]
-    return {
+    cross = cell_count_cross_check(rows)
+    body = {
         "source": SOURCE,
-        "case": DEST,
+        "case": os.path.basename(case_dir),
+        "ordering": (
+            "refineMesh, then Time =, then write. "
+            "mesh_updated marks the written time that follows the refiner line."
+        ),
         "window_s": list(WINDOW),
         "saved_steps_in_window": len(rows),
         "between_update_steps": sum(1 for row in rows if not row["mesh_updated"]),
         "update_steps": sum(1 for row in rows if row["mesh_updated"]),
-        "front_outside_on_between_steps": outside_between,
-        "front_outside_on_update_steps": outside_update,
-        "min_lead_face_h0_between": min_between,
-        "min_lead_face_h0_update": min_update,
-        "nearest_10us": nearest,
-        "baseline_10us_ground": {
-            "front_h0": baseline["front_h0"],
-            "level4_outer_face_h0": baseline["level4_outer_face_h0"],
-            "lead_face_h0": baseline["lead_face_h0"],
-            "cells": len(baseline_mesh["centres"]),
+        "unmatched_times": unmatched,
+        "trailing_update": parsed["trailing_update"],
+        "log_has_end": parsed["log_has_end"],
+        "log_has_fatal": parsed["log_has_fatal"],
+        "cross_check": cross,
+        "sectors": sector_summary,
+        "nearest_10us": None
+        if nearest is None
+        else {
+            "time_s": nearest["time_s"],
+            "mesh_updated": nearest["mesh_updated"],
+            "cells": nearest["cells"],
+            "sectors": nearest["sectors"],
         },
-        "log_has_end": "End" in log_tail,
-        "log_has_fatal": "FOAM FATAL" in open(
-            os.path.join(case_dir, "log.blastFoam"), encoding="utf-8", errors="replace"
-        ).read(),
+        "baseline_10us": baseline,
         "steps": rows,
     }
+    if nearest is not None:
+        ground = nearest["sectors"]["ground"]
+        base_ground = baseline["ground"]
+        body["provenance_ground_matches_baseline"] = (
+            abs(ground["front_h0"] - base_ground["front_h0"]) <= 0.02
+            and abs(ground["level4_outer_face_h0"] - base_ground["level4_outer_face_h0"]) <= 0.02
+        )
+    else:
+        body["provenance_ground_matches_baseline"] = False
+    body["coverage"] = coverage_result(body)
+    return body
+
+
+def _argument(flag: str) -> str | None:
+    if flag not in sys.argv:
+        return None
+    index = sys.argv.index(flag)
+    if index + 1 >= len(sys.argv):
+        raise SystemExit(f"{flag} needs a path")
+    return sys.argv[index + 1]
 
 
 def main() -> int:
     dest = os.path.join(ROOT, DEST)
+    report_path = _argument("--report") or REPORT
+    measure_only = "--measure-only" in sys.argv
     report = {}
-    if not os.path.isdir(dest):
+    if not measure_only and not os.path.isdir(dest):
         report["prepare"] = prepare()
-    if not _finished(dest):
+    if not measure_only and not _finished(dest):
         report["solve"] = solve()
     if not _finished(dest):
         report["ok"] = False
-        with open(REPORT, "w", encoding="utf-8") as handle:
+        report["criterion_passed"] = False
+        report["evidence_sufficient"] = False
+        with open(report_path, "w", encoding="utf-8") as handle:
             json.dump(report, handle, indent=2)
         print(json.dumps(report, indent=2))
         return 1
-    report["measure"] = measure()
-    measure_body = report["measure"]
-    nearest = measure_body.get("nearest_10us") or {}
-    baseline = measure_body["baseline_10us_ground"]
-    same_solution = (
-        nearest
-        and abs(nearest["front_h0"] - baseline["front_h0"]) <= 0.05
-        and abs(nearest["cells"] - baseline["cells"]) <= max(400, int(0.05 * baseline["cells"]))
+    report["measure"] = measure(dest)
+    coverage = report["measure"]["coverage"]
+    report["analysis_complete"] = coverage["analysis_complete"]
+    report["evidence_sufficient"] = coverage["evidence_sufficient"]
+    report["coverage_violation"] = coverage["coverage_violation"]
+    report["criterion_passed"] = bool(
+        coverage["criterion_passed"] and report["measure"]["provenance_ground_matches_baseline"]
     )
-    report["same_solution_near_10us"] = same_solution
-    report["ok"] = bool(
-        measure_body["log_has_end"]
-        and not measure_body["log_has_fatal"]
-        and measure_body["between_update_steps"] > 0
-        and same_solution
-    )
-    with open(REPORT, "w", encoding="utf-8") as handle:
+    report["ok"] = report["criterion_passed"]
+    with open(report_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
     summary = {key: value for key, value in report.items() if key != "measure"}
-    summary["measure"] = {key: value for key, value in measure_body.items() if key != "steps"}
+    summary["measure"] = {
+        key: value for key, value in report["measure"].items() if key != "steps"
+    }
     print(json.dumps(summary, indent=2))
     return 0 if report["ok"] else 1
 

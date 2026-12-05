@@ -7,6 +7,7 @@
   "solver_set_mass_kg": 0.9845200000000001,
   "solver_selected_cells": 604,
   "foam_fatal": false,
+  "solver_invocations": 2,
   "mesh_open_times": [
     "0",
     "1.56765509643e-05"
@@ -14,5 +15,8 @@
   "latest_time_s": 1.59697484791e-05,
   "saved_time_count": 58,
   "resumed_past_saved_time": true,
+  "analysis_complete": true,
+  "criterion_passed": true,
+  "viewport_refresh_checked": false,
   "ok": true
 }

@@ -19,92 +19,9 @@ ROOT = r"\\wsl.localhost\Ubuntu-20.04\home\naor\OpenFOAM\naor-9\run\Work\_ggui_s
 OUT = os.path.dirname(os.path.abspath(__file__))
 REPORT = os.path.join(OUT, "stage2_hemi3d_gui.json")
 PROGRESS = os.path.join(OUT, "stage2_hemi3d_gui_progress.txt")
-VERIFY_REPORT = os.path.join(OUT, "stage2_hemi3d_verify.json")
-RECORDED_CASE = os.path.join(ROOT, "Case_3D_20261205_111612")
 
 
-def verify_case(case: str) -> dict:
-    """Score a saved hemisphere from its dictionary, init log, and solver log.
-
-    The 3D viewport time is not part of the result. Releasing that view leaves
-    the reader times empty even when the written case resumed.
-    """
-    report = {"case": case, "exists": os.path.isdir(case)}
-    if not report["exists"]:
-        report["ok"] = False
-        return report
-    fields_path = os.path.join(case, "system", "setFieldsDict")
-    fields = open(fields_path, encoding="utf-8").read() if os.path.isfile(fields_path) else ""
-    report["selector"] = "hemisphericalMassToCell" in fields and "normal (0 0 1);" in fields
-    report["spherical_selector"] = re.search(r"(?<!hemi)sphericalMassToCell", fields) is not None
-    log_text = ""
-    for name in ("log.setRefinedFields", "log.initialize"):
-        path = os.path.join(case, name)
-        if os.path.isfile(path):
-            log_text += open(path, encoding="utf-8", errors="replace").read()
-    warned = re.search(r"set mass is ([0-9.eE+-]+), ([0-9.eE+-]+)% different", log_text)
-    selected = re.search(r"Selected (\d+) cells", log_text)
-    volume_line = re.search(r"Set volume of cell: ([0-9.eE+-]+)", log_text)
-    if warned:
-        report["solver_set_mass_kg"] = float(warned.group(1))
-    elif volume_line:
-        report["solver_set_volume_m3"] = float(volume_line.group(1))
-        report["solver_set_mass_kg"] = 1630.0 * float(volume_line.group(1))
-    if selected:
-        report["solver_selected_cells"] = int(selected.group(1))
-    blast_path = os.path.join(case, "log.blastFoam")
-    blast = open(blast_path, encoding="utf-8", errors="replace").read() if os.path.isfile(blast_path) else ""
-    report["foam_fatal"] = "FOAM FATAL" in blast
-    report["mesh_open_times"] = re.findall(r"Create mesh for time = ([^\n\r]+)", blast)
-    opened = []
-    for token in report["mesh_open_times"]:
-        try:
-            opened.append(float(token))
-        except ValueError:
-            opened.append(None)
-    times = []
-    for name in os.listdir(case):
-        try:
-            value = float(name)
-        except ValueError:
-            continue
-        if value > 0 and os.path.isdir(os.path.join(case, name)):
-            times.append(value)
-    times.sort()
-    report["latest_time_s"] = times[-1] if times else None
-    report["saved_time_count"] = len(times)
-    resumed = False
-    if len(opened) >= 2 and opened[0] == 0.0 and opened[1] not in (None, 0.0):
-        resumed = any(abs(value - opened[1]) <= 1.0e-12 for value in times)
-        if resumed and times:
-            resumed = times[-1] > opened[1] + 1.0e-12
-    report["resumed_past_saved_time"] = resumed
-    cells = report.get("solver_selected_cells")
-    mass = report.get("solver_set_mass_kg")
-    report["ok"] = bool(
-        report["selector"]
-        and report["spherical_selector"] is False
-        and cells is not None
-        and cells >= 200
-        and mass is not None
-        and abs(mass - 1.0) <= 0.06
-        and not report["foam_fatal"]
-        and resumed
-    )
-    return report
-
-
-def _verify_entry() -> int:
-    case = sys.argv[2] if len(sys.argv) > 2 else RECORDED_CASE
-    report = verify_case(case)
-    with open(VERIFY_REPORT, "w", encoding="utf-8") as handle:
-        json.dump(report, handle, indent=2)
-    print(json.dumps(report, indent=2), flush=True)
-    return 0 if report.get("ok") else 1
-
-
-if __name__ == "__main__" and "--verify" in sys.argv:
-    raise SystemExit(_verify_entry())
+from stage2_hemi3d_verify import verify_case
 
 os.environ.pop("QT_QPA_PLATFORM", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
