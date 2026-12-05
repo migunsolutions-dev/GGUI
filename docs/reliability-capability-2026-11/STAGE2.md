@@ -42,6 +42,16 @@ This is mesh sensitivity for one charge and one changed interval. It is not a nu
 
 The 320×320 fixed mesh of this hemisphere is still the smallest run that would remove adaptation as a variable. It was not started. One such run would not by itself prove convergence.
 
+## Run Plan acceptance
+
+The comparison above remains the Stage 2 mesh record. It is not re-adopted automatically. Reuse now requires the case's own evidence, and the hemisphere cases use `hemisphericalMassToCell` while a captured Sphere plan expects `sphericalMassToCell` or `sphereToCell`. The Run Plan tab no longer searches `_ggui_stage2`.
+
+The project to open for the corrected tab is `docs/reliability-capability-2026-11/runplan_accept.ggui.json`. Its peaks are functional fixtures, not Stage 2 measurements. Open Model, choose that file, and open the Run Plan tab. Run A, Run B, and Run C are already checked and marked reused. The gauges East1, East2, North, and Up are selected. The metric is peak overpressure, tolerance is 5%, reference A is Run B, and comparison B is Run A. The last column is `Run A vs Run B (%)`.
+
+East1 and North are both 0.1 m from the source at (0.4, 0.2, 0.3): East1 is (0.5, 0.2, 0.3) and North is (0.4, 0.2, 0.4). East2 is (0.7, 0.2, 0.3), 0.3 m along East1's ray. The plot connects East1 to East2. North and Up stay separate markers. East1 reads 100000, 110000, and 120000 Pa for Run A, Run B, and Run C. With A = Run A and B = Run B the absolute difference is 10000 Pa and the signed deviation is 10%. The saved pair is swapped, so the deviation is −9.091% and the absolute difference stays 10000 Pa. A fourth row, Different mass, points at a case whose charge mass is 2 kg. That case is not reused.
+
+A separate GUI pass, recorded in `runplan_accept_gui.json`, used the ordinary 2D Initialise and exact END buttons on a 0.2 kg, 0.2 m domain, 0.008 m cell, ground burst, end time 5 µs. The case is `Case_2D_20261205_163854`. The 2D inputs and the empty plan were unchanged. The same setup was then run from Run Plan: fixed mesh `Case_2D_20261205_164554` and AMR level 1 `Case_2D_20261205_164611` both reached `End` and were marked completed, with fingerprints `296303e2068be59c` and `188161628763a3b0`. Running the same two rows again marked both reused and kept those cases. The 2D base case, probe, and settings were unchanged. `test_run_plan.py` and `test_stage2_acceptance.py` were run together: 27 tests, all passing. The 320×320 mesh was not started.
+
 ## Written specification
 
 The comparison target is the written description. The reference images are not required.

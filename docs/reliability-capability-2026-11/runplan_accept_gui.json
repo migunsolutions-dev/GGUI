@@ -1,0 +1,514 @@
+{
+  "comparison": {
+    "fixture_note": "Functional fixtures, not Stage 2 engineering evidence.",
+    "cases": {
+      "Run A": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\runplan_accept_cases\\run-a",
+      "Run B": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\runplan_accept_cases\\run-b",
+      "Run C": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\runplan_accept_cases\\run-c",
+      "Different mass": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\runplan_accept_cases\\different_mass"
+    },
+    "incompatible_mass_kg": 2.0,
+    "incompatible_rejected": true,
+    "statuses_after_run": [
+      {
+        "name": "Run A",
+        "status": "reused",
+        "case": "run-a",
+        "fingerprint": "0dcbe3be2312db09"
+      },
+      {
+        "name": "Run B",
+        "status": "reused",
+        "case": "run-b",
+        "fingerprint": "c11461fccf3dbdf1"
+      },
+      {
+        "name": "Run C",
+        "status": "reused",
+        "case": "run-c",
+        "fingerprint": "3b8f2dbbdf8e1a80"
+      },
+      {
+        "name": "Different mass",
+        "status": "pending",
+        "case": "different_mass",
+        "fingerprint": ""
+      }
+    ],
+    "table_before_swap": {
+      "headers": [
+        "Gauge",
+        "Distance [m]",
+        "Line",
+        "Run A",
+        "Run B",
+        "Run C",
+        "|B \u2212 A|",
+        "Tolerance",
+        "Run B vs Run A (%)"
+      ],
+      "rows": [
+        [
+          "East1",
+          "0.1",
+          "az 0 el 0",
+          "100000",
+          "110000",
+          "120000",
+          "10000",
+          "outside tolerance",
+          "10"
+        ],
+        [
+          "East2",
+          "0.3",
+          "az 0 el 0",
+          "80000",
+          "88000",
+          "96000",
+          "8000",
+          "outside tolerance",
+          "10"
+        ],
+        [
+          "North",
+          "0.1",
+          "North",
+          "60000",
+          "66000",
+          "72000",
+          "6000",
+          "outside tolerance",
+          "10"
+        ],
+        [
+          "Up",
+          "0.3",
+          "Up",
+          "50000",
+          "55000",
+          "60000",
+          "5000",
+          "outside tolerance",
+          "10"
+        ]
+      ]
+    },
+    "expected_east1_distance_m": 0.09999999999999998,
+    "expected_north_distance_m": 0.10000000000000003,
+    "expected_east2_distance_m": 0.29999999999999993,
+    "expected_percent_b_vs_a": 10.0,
+    "displayed_east1_percent": "0",
+    "displayed_east1_difference": "0",
+    "plot_lines": [
+      {
+        "label": "Run A az 0 el 0",
+        "x": [
+          0.09999999999999998,
+          0.29999999999999993
+        ],
+        "y": [
+          100000.0,
+          80000.0
+        ],
+        "style": "-"
+      },
+      {
+        "label": "Run A North",
+        "x": [
+          0.10000000000000003
+        ],
+        "y": [
+          60000.0
+        ],
+        "style": "None"
+      },
+      {
+        "label": "Run A Up",
+        "x": [
+          0.3
+        ],
+        "y": [
+          50000.0
+        ],
+        "style": "None"
+      },
+      {
+        "label": "Run B az 0 el 0",
+        "x": [
+          0.09999999999999998,
+          0.29999999999999993
+        ],
+        "y": [
+          110000.0,
+          88000.0
+        ],
+        "style": "-"
+      },
+      {
+        "label": "Run B North",
+        "x": [
+          0.10000000000000003
+        ],
+        "y": [
+          66000.0
+        ],
+        "style": "None"
+      },
+      {
+        "label": "Run B Up",
+        "x": [
+          0.3
+        ],
+        "y": [
+          55000.0
+        ],
+        "style": "None"
+      },
+      {
+        "label": "Run C az 0 el 0",
+        "x": [
+          0.09999999999999998,
+          0.29999999999999993
+        ],
+        "y": [
+          120000.0,
+          96000.0
+        ],
+        "style": "-"
+      },
+      {
+        "label": "Run C North",
+        "x": [
+          0.10000000000000003
+        ],
+        "y": [
+          72000.0
+        ],
+        "style": "None"
+      },
+      {
+        "label": "Run C Up",
+        "x": [
+          0.3
+        ],
+        "y": [
+          60000.0
+        ],
+        "style": "None"
+      }
+    ],
+    "table_after_swap": {
+      "headers": [
+        "Gauge",
+        "Distance [m]",
+        "Line",
+        "Run A",
+        "Run B",
+        "Run C",
+        "|B \u2212 A|",
+        "Tolerance",
+        "Run A vs Run B (%)"
+      ],
+      "rows": [
+        [
+          "East1",
+          "0.1",
+          "az 0 el 0",
+          "100000",
+          "110000",
+          "120000",
+          "10000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "East2",
+          "0.3",
+          "az 0 el 0",
+          "80000",
+          "88000",
+          "96000",
+          "8000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "North",
+          "0.1",
+          "North",
+          "60000",
+          "66000",
+          "72000",
+          "6000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "Up",
+          "0.3",
+          "Up",
+          "50000",
+          "55000",
+          "60000",
+          "5000",
+          "outside tolerance",
+          "-9.091"
+        ]
+      ]
+    },
+    "columns_after_swap": [
+      "Gauge",
+      "Distance [m]",
+      "Line",
+      "Run A",
+      "Run B",
+      "Run C",
+      "|B \u2212 A|",
+      "Tolerance",
+      "Run A vs Run B (%)"
+    ],
+    "third_run_still_present": true,
+    "reopened_table": {
+      "headers": [
+        "Gauge",
+        "Distance [m]",
+        "Line",
+        "Run A",
+        "Run B",
+        "Run C",
+        "|B \u2212 A|",
+        "Tolerance",
+        "Run A vs Run B (%)"
+      ],
+      "rows": [
+        [
+          "East1",
+          "0.1",
+          "az 0 el 0",
+          "100000",
+          "110000",
+          "120000",
+          "10000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "East2",
+          "0.3",
+          "az 0 el 0",
+          "80000",
+          "88000",
+          "96000",
+          "8000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "North",
+          "0.1",
+          "North",
+          "60000",
+          "66000",
+          "72000",
+          "6000",
+          "outside tolerance",
+          "-9.091"
+        ],
+        [
+          "Up",
+          "0.3",
+          "Up",
+          "50000",
+          "55000",
+          "60000",
+          "5000",
+          "outside tolerance",
+          "-9.091"
+        ]
+      ]
+    },
+    "reopened_reference": [
+      "Run B",
+      "Run A"
+    ],
+    "reopened_tolerance": true,
+    "reopened_statuses": [
+      {
+        "name": "Run A",
+        "status": "reused",
+        "case": "run-a",
+        "fingerprint": "0dcbe3be2312db09"
+      },
+      {
+        "name": "Run B",
+        "status": "reused",
+        "case": "run-b",
+        "fingerprint": "c11461fccf3dbdf1"
+      },
+      {
+        "name": "Run C",
+        "status": "reused",
+        "case": "run-c",
+        "fingerprint": "3b8f2dbbdf8e1a80"
+      },
+      {
+        "name": "Different mass",
+        "status": "pending",
+        "case": "different_mass",
+        "fingerprint": ""
+      }
+    ],
+    "reopened_selected": [
+      "run-a",
+      "run-b",
+      "run-c"
+    ],
+    "screenshot_saved": true,
+    "screenshot": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\runplan_accept.png"
+  },
+  "execution": {
+    "single_run_before": {
+      "radius": 0.2,
+      "height": 0.2,
+      "cell": 0.008,
+      "mass": 0.2,
+      "end": 5e-06,
+      "mesh": "Fixed Mesh",
+      "probes": [
+        [
+          "P1",
+          0.1,
+          0.0
+        ]
+      ]
+    },
+    "single_run_after": {
+      "radius": 0.2,
+      "height": 0.2,
+      "cell": 0.008,
+      "mass": 0.2,
+      "end": 5e-06,
+      "mesh": "Fixed Mesh",
+      "probes": [
+        [
+          "P1",
+          0.1,
+          0.0
+        ]
+      ]
+    },
+    "single_run_inputs_unchanged": true,
+    "single_run_case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_2D_20261205_163854",
+    "single_run_init_status": "2D Initialized",
+    "single_run_status": "Done",
+    "plan_unchanged_by_single_run": true,
+    "dialogs": [],
+    "plan_rows_first_pass": [
+      {
+        "name": "Run 1",
+        "status": "completed",
+        "case": "Case_2D_20261205_164241",
+        "fingerprint": ""
+      },
+      {
+        "name": "Run 2",
+        "status": "completed",
+        "case": "Case_2D_20261205_164257",
+        "fingerprint": ""
+      }
+    ],
+    "plan_rows_second_pass": [
+      {
+        "name": "Run 1",
+        "status": "running",
+        "case": "Case_2D_20261205_164241",
+        "fingerprint": ""
+      },
+      {
+        "name": "Run 2",
+        "status": "failed",
+        "case": "",
+        "fingerprint": ""
+      }
+    ],
+    "base_after_plan": {
+      "radius": 0.2,
+      "height": 0.2,
+      "cell": 0.008,
+      "mass": 0.2,
+      "end": 5e-06,
+      "mesh": "Fixed Mesh",
+      "probes": [
+        [
+          "P1",
+          0.1,
+          0.0
+        ]
+      ]
+    },
+    "base_preserved": true
+  },
+  "plan_rerun": {
+    "base_before": {
+      "radius": 0.2,
+      "height": 0.2,
+      "cell": 0.008,
+      "mass": 0.2,
+      "end": 5e-06,
+      "mesh": "Fixed Mesh",
+      "probes": [
+        [
+          "P1",
+          0.1,
+          0.0
+        ]
+      ]
+    },
+    "base_after_plan": {
+      "radius": 0.2,
+      "height": 0.2,
+      "cell": 0.008,
+      "mass": 0.2,
+      "end": 5e-06,
+      "mesh": "Fixed Mesh",
+      "probes": [
+        [
+          "P1",
+          0.1,
+          0.0
+        ]
+      ]
+    },
+    "base_preserved": true,
+    "plan_rows_first_pass": [
+      {
+        "name": "Run 1",
+        "status": "completed",
+        "case": "Case_2D_20261205_164554",
+        "fingerprint": "296303e2068be59c"
+      },
+      {
+        "name": "Run 2",
+        "status": "completed",
+        "case": "Case_2D_20261205_164611",
+        "fingerprint": "188161628763a3b0"
+      }
+    ],
+    "plan_rows_second_pass": [
+      {
+        "name": "Run 1",
+        "status": "reused",
+        "case": "Case_2D_20261205_164554",
+        "fingerprint": "296303e2068be59c"
+      },
+      {
+        "name": "Run 2",
+        "status": "reused",
+        "case": "Case_2D_20261205_164611",
+        "fingerprint": "188161628763a3b0"
+      }
+    ],
+    "dialogs": []
+  }
+}

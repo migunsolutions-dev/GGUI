@@ -1,0 +1,9 @@
+{
+  "material_name": "TNT",
+  "user_inputs": {
+    "E_charge_J_kg": 4290000.0,
+    "rho0_kg_m3": 1630.0,
+    "W_kg": 2.0
+  },
+  "note": "Functional fixture for Run Plan acceptance. Not a Stage 2 measurement."
+}

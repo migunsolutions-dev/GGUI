@@ -3442,6 +3442,7 @@ class BlastFoamApp(QMainWindow):
                 "source_case": "",
                 "source_time": "",
                 "mapped": False,
+                "source_center": (0.0, 0.0, 0.0),
             }
         if stage == "3D":
             inputs = self.tab_3d.get_case_inputs()
@@ -3450,6 +3451,7 @@ class BlastFoamApp(QMainWindow):
                 for probe in self.probes_model.probes()
             ]
             mapped = bool(getattr(inputs, "remap_enabled", False))
+            center = tuple(float(value) for value in inputs.charge_center)
             return {
                 "label": "General 3D",
                 "inputs": asdict(inputs),
@@ -3459,6 +3461,7 @@ class BlastFoamApp(QMainWindow):
                 "source_case": str(getattr(inputs, "remap_case_path", "") or "") if mapped else "",
                 "source_time": str(getattr(inputs, "remap_specific_time", "") or "") if mapped else "",
                 "mapped": mapped,
+                "source_center": center,
             }
         inputs = self.tab_2d.get_case_inputs()
         gauges = [
@@ -3475,6 +3478,7 @@ class BlastFoamApp(QMainWindow):
             "source_case": inputs.mapping.case_path if mapped else "",
             "source_time": inputs.mapping.specific_time if mapped else "",
             "mapped": mapped,
+            "source_center": (0.0, float(inputs.height_of_burst), 0.0),
         }
 
     def _plan_inputs(self, row):
@@ -3500,16 +3504,6 @@ class BlastFoamApp(QMainWindow):
                 found.append(item.case_dir)
             if item.kept_case_dir:
                 found.append(item.kept_case_dir)
-        root = os.path.join(self.base_projects_path or "", "_ggui_stage2")
-        if os.path.isdir(root):
-            names = sorted(
-                os.listdir(root),
-                key=lambda name: (0 if name.startswith("hemi_ivrep_") else 1, name),
-            )
-            for name in names:
-                path = os.path.join(root, name)
-                if os.path.isdir(path):
-                    found.append(path)
         return found
 
     def _run_plan_rows(self, row_ids) -> None:
@@ -3590,6 +3584,9 @@ class BlastFoamApp(QMainWindow):
                     specific_time=mapping_report.source_time,
                 ),
             )
+            if getattr(mapping_report, "source_time", None):
+                self.tab_run_plan.plan.source_time = str(mapping_report.source_time)
+                self.tab_run_plan._refresh_base_label()
         expected_cells = checked.domain.total_cells if checked.domain is not None else None
         ctx = NativePrepContext(
             inputs=effective,
@@ -3683,6 +3680,12 @@ class BlastFoamApp(QMainWindow):
 
     def _plan_launch(self, case_dir: str) -> None:
         row = self.tab_run_plan.row_by_id(self._plan_active_row)
+        if row is not None and case_dir:
+            from run_plan import pin_resolved_source, write_case_identity
+
+            pin_resolved_source(self.tab_run_plan.plan, case_dir)
+            write_case_identity(case_dir, self.tab_run_plan.plan, row)
+            self.tab_run_plan._refresh_base_label()
         cores = 1
         if row is not None:
             try:

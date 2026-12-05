@@ -1,6 +1,7 @@
 """Run Plan tab: one physical problem, several meshes, one comparison."""
 from __future__ import annotations
 
+import os
 from typing import Callable, List, Optional
 
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -40,18 +41,21 @@ from run_plan import (
     PlanRow,
     RunPlan,
     absolute_difference,
+    case_identity,
     comparison_kind,
     display_number,
-    mesh_fingerprint,
+    gauge_distance,
+    line_key,
     metric_for_gauge,
     new_row_id,
     note_settings_edit,
     percent_text,
     planned_min_cell_m,
+    result_column_headers,
     result_is_current,
     sampling_line,
-    signed_percent,
     tolerance_outcome,
+    write_case_identity,
 )
 
 try:
@@ -100,6 +104,7 @@ class TabRunPlan(QWidget):
         self._base_provider = provider
 
     def export_state(self) -> dict:
+        self._sync_view_state()
         return self.plan.to_dict()
 
     def load_state(self, data) -> None:
@@ -108,9 +113,10 @@ class TabRunPlan(QWidget):
         index = self.stage.findText(self.plan.stage)
         if index >= 0:
             self.stage.setCurrentIndex(index)
-        self._building = False
+        self._apply_saved_view()
         self._refresh_base_label()
         self._refresh_table()
+        self._building = False
         self._refresh_comparison()
 
     def _build(self) -> None:
@@ -182,28 +188,28 @@ class TabRunPlan(QWidget):
         self.gauges = QTableWidget(0, 3)
         self.gauges.setHorizontalHeaderLabels(["Gauge", "Distance [m]", "Line"])
         self.gauges.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.gauges.itemSelectionChanged.connect(self._refresh_comparison)
+        self.gauges.itemSelectionChanged.connect(self._on_gauge_selection)
         controls_layout.addWidget(self.gauges, 1)
         side = QVBoxLayout()
         side.addWidget(QLabel("Metric"))
         self.metric = QComboBox()
         for label, key in METRIC_LABELS:
             self.metric.addItem(label, key)
-        self.metric.currentIndexChanged.connect(self._refresh_comparison)
+        self.metric.currentIndexChanged.connect(self._on_metric)
         side.addWidget(self.metric)
         side.addWidget(QLabel("Reference run A"))
         self.run_a = QComboBox()
         self.run_b = QComboBox()
-        self.run_a.currentIndexChanged.connect(self._refresh_comparison)
-        self.run_b.currentIndexChanged.connect(self._refresh_comparison)
+        self.run_a.currentIndexChanged.connect(self._on_reference_changed)
+        self.run_b.currentIndexChanged.connect(self._on_reference_changed)
         side.addWidget(self.run_a)
         side.addWidget(QLabel("Comparison run B"))
         side.addWidget(self.run_b)
         self.use_tolerance = QCheckBox("Tolerance")
         self.tolerance = self._spin(5.0, 1000.0)
         self.tolerance.setSuffix(" %")
-        self.use_tolerance.toggled.connect(self._refresh_comparison)
-        self.tolerance.editingFinished.connect(self._refresh_comparison)
+        self.use_tolerance.toggled.connect(self._on_tolerance)
+        self.tolerance.editingFinished.connect(self._on_tolerance)
         side.addWidget(self.use_tolerance)
         side.addWidget(self.tolerance)
         self.kind_label = QLabel("")
@@ -265,6 +271,11 @@ class TabRunPlan(QWidget):
         self.plan.source_case = str(captured.get("source_case") or "")
         self.plan.source_time = str(captured.get("source_time") or "")
         self.plan.mapped = bool(captured.get("mapped"))
+        center = captured.get("source_center")
+        if isinstance(center, (list, tuple)) and len(center) >= 3:
+            self.plan.source_center = (float(center[0]), float(center[1]), float(center[2]))
+        else:
+            self.plan.source_center = None
         self.plan.gauges = list(captured.get("gauges") or [])
         for row in self.plan.rows:
             note_settings_edit(self.plan, row)
@@ -365,10 +376,13 @@ class TabRunPlan(QWidget):
         row = self.row_by_id(row_id)
         if row is None:
             return
+        identity = case_identity(case_dir)
+        if not identity:
+            return
         row.case_dir = case_dir
         row.runtime_s = runtime_s
         row.min_cell_reached_m = reached_m
-        row.result_fingerprint = mesh_fingerprint(self.plan, row)
+        row.result_fingerprint = identity
         row.status = STATUS_REUSED
         self._refresh_table()
         self._refresh_comparison()
@@ -388,15 +402,19 @@ class TabRunPlan(QWidget):
         row.case_dir = case_dir
         row.runtime_s = runtime_s
         row.min_cell_reached_m = reached_m
-        if status in RESULT_STATUSES:
-            row.result_fingerprint = mesh_fingerprint(self.plan, row)
+        if status in RESULT_STATUSES and case_dir:
+            if not os.path.isfile(os.path.join(case_dir, "ggui_run_plan.json")):
+                write_case_identity(case_dir, self.plan, row)
+            row.result_fingerprint = case_identity(case_dir)
         self._refresh_table()
         self._refresh_comparison()
 
     def _refresh_table(self) -> None:
-        checked = set()
-        if not self._building:
+        if self._building:
+            checked = set(self.plan.selected_row_ids)
+        else:
             checked = {row.row_id for row in self._checked_rows()}
+            self.plan.selected_row_ids = [row.row_id for row in self.plan.rows if row.row_id in checked]
         self._building = True
         self.table.setRowCount(len(self.plan.rows))
         amr_enabled = self.plan.stage != "1D"
@@ -438,6 +456,10 @@ class TabRunPlan(QWidget):
             return
         row = self.plan.rows[item.row()]
         column = item.column()
+        if column == 0:
+            self.plan.selected_row_ids = [item_row.row_id for item_row in self._checked_rows()]
+            self._refresh_comparison()
+            return
         text = item.text().strip()
         try:
             if column == 1:
@@ -481,15 +503,22 @@ class TabRunPlan(QWidget):
         self._refresh_comparison()
 
     def _fill_gauges(self) -> None:
+        self.gauges.blockSignals(True)
         self.gauges.setRowCount(len(self.plan.gauges))
         for index, gauge in enumerate(self.plan.gauges):
             self.gauges.setItem(index, 0, QTableWidgetItem(gauge.name or f"G{index + 1}"))
-            self.gauges.setItem(index, 1, QTableWidgetItem(f"{gauge.distance_m:.6g}"))
-            self.gauges.setItem(index, 2, QTableWidgetItem(sampling_line(gauge)))
+            self.gauges.setItem(index, 1, QTableWidgetItem(f"{gauge_distance(self.plan, gauge):.6g}"))
+            self.gauges.setItem(index, 2, QTableWidgetItem(sampling_line(self.plan, gauge, self.plan.gauges)))
+        self.gauges.clearSelection()
+        for index in self.plan.selected_gauge_indexes:
+            item = self.gauges.item(index, 0)
+            if item is not None:
+                item.setSelected(True)
+        self.gauges.blockSignals(False)
 
     def _fill_run_combos(self) -> None:
-        current_a = self.run_a.currentData()
-        current_b = self.run_b.currentData()
+        current_a = self.plan.reference_a or self.run_a.currentData()
+        current_b = self.plan.reference_b or self.run_b.currentData()
         self.run_a.blockSignals(True)
         self.run_b.blockSignals(True)
         self.run_a.clear()
@@ -502,6 +531,10 @@ class TabRunPlan(QWidget):
         self._select_combo(self.run_b, current_b, 1 if len(usable) > 1 else 0)
         self.run_a.blockSignals(False)
         self.run_b.blockSignals(False)
+        if not self._building and self.run_a.count() and not self.plan.reference_a:
+            self.plan.reference_a = str(self.run_a.currentData() or "")
+        if not self._building and self.run_b.count() and not self.plan.reference_b:
+            self.plan.reference_b = str(self.run_b.currentData() or "")
 
     def _select_combo(self, combo: QComboBox, row_id, fallback: int) -> None:
         if row_id:
@@ -521,10 +554,7 @@ class TabRunPlan(QWidget):
         return self.row_by_id(row_id) if row_id else None
 
     def _checked_result_rows(self) -> List[PlanRow]:
-        checked = [row for row in self._checked_rows() if result_is_current(self.plan, row)]
-        if checked:
-            return checked
-        return [row for row in self.plan.rows if result_is_current(self.plan, row)]
+        return [row for row in self._checked_rows() if result_is_current(self.plan, row)]
 
     def _refresh_comparison(self) -> None:
         metric = self.metric.currentData()
@@ -564,23 +594,36 @@ class TabRunPlan(QWidget):
                 self.canvas.draw_idle()
                 return
             self.plot_note.setText("Distance from the source centre")
-            markers = {"ground": "o", "axis": "s", "origin": "x"}
             for row in runs:
-                by_line = {}
+                grouped = {}
                 for gauge in gauges:
                     result = metric_for_gauge(self.plan, row, gauge, metric)
                     if result.get("value") is None:
                         continue
-                    line = sampling_line(gauge)
-                    by_line.setdefault(line, []).append((gauge.distance_m, result["value"], gauge.name))
-                for line, points in by_line.items():
-                    points.sort()
-                    axis.plot(
-                        [item[0] for item in points],
-                        [item[1] for item in points],
-                        marker=markers.get(line, "^"),
-                        label=f"{row.name} {line}",
+                    identity = line_key(self.plan, gauge)
+                    grouped.setdefault(identity, []).append(
+                        (gauge_distance(self.plan, gauge), result["value"], gauge.name, sampling_line(self.plan, gauge, self.plan.gauges))
                     )
+                for identity, points in grouped.items():
+                    points.sort()
+                    if len(points) >= 2 and identity[0] != "point":
+                        axis.plot(
+                            [item[0] for item in points],
+                            [item[1] for item in points],
+                            marker="o",
+                            label=f"{row.name} {points[0][3]}",
+                        )
+                        for distance, value, name, _label in points:
+                            axis.annotate(name, (distance, value), textcoords="offset points", xytext=(3, 3), fontsize=7)
+                    else:
+                        for distance, value, name, _label in points:
+                            axis.plot(
+                                [distance],
+                                [value],
+                                marker="o",
+                                linestyle="None",
+                                label=f"{row.name} {name}",
+                            )
             axis.set_xlabel("Distance from source centre [m]")
             axis.set_ylabel(self.metric.currentText())
         if axis.lines:
@@ -591,49 +634,83 @@ class TabRunPlan(QWidget):
     def _fill_results(self, metric: str, gauges: List[PlanGauge]) -> None:
         run_a = self._run_from_combo(self.run_a)
         run_b = self._run_from_combo(self.run_b)
-        headers = ["Gauge", "Distance [m]", "Line"]
-        if run_a is not None:
-            headers.append(run_a.name)
-        if run_b is not None:
-            headers.append(run_b.name)
-        headers.append("|B − A|")
-        percent_header = "—"
-        if run_a is not None and run_b is not None:
-            percent_header = f"{run_b.name} vs {run_a.name} (%)"
-        headers.append(percent_header)
-        if self.use_tolerance.isChecked():
-            headers.append("Tolerance")
+        runs = self._checked_result_rows()
+        headers = result_column_headers(
+            [row.name for row in runs],
+            run_a.name if run_a is not None else "",
+            run_b.name if run_b is not None else "",
+            self.use_tolerance.isChecked(),
+        )
         self.results.setColumnCount(len(headers))
         self.results.setHorizontalHeaderLabels(headers)
         self.results.setRowCount(len(gauges))
+        number_a = None
+        number_b = None
         for index, gauge in enumerate(gauges):
-            values = {
-                "a": metric_for_gauge(self.plan, run_a, gauge, metric) if run_a else None,
-                "b": metric_for_gauge(self.plan, run_b, gauge, metric) if run_b else None,
-            }
             self.results.setItem(index, 0, QTableWidgetItem(gauge.name))
-            self.results.setItem(index, 1, QTableWidgetItem(f"{gauge.distance_m:.6g}"))
-            self.results.setItem(index, 2, QTableWidgetItem(sampling_line(gauge)))
+            self.results.setItem(index, 1, QTableWidgetItem(f"{gauge_distance(self.plan, gauge):.6g}"))
+            self.results.setItem(index, 2, QTableWidgetItem(sampling_line(self.plan, gauge, self.plan.gauges)))
             column = 3
-            if run_a is not None:
-                self.results.setItem(index, column, QTableWidgetItem(display_number(values["a"])))
+            for row in runs:
+                result = metric_for_gauge(self.plan, row, gauge, metric)
+                self.results.setItem(index, column, QTableWidgetItem(display_number(result)))
                 column += 1
-            if run_b is not None:
-                self.results.setItem(index, column, QTableWidgetItem(display_number(values["b"])))
-                column += 1
-            number_a = None if not values["a"] else values["a"].get("value")
-            number_b = None if not values["b"] else values["b"].get("value")
+            value_a = metric_for_gauge(self.plan, run_a, gauge, metric) if run_a else None
+            value_b = metric_for_gauge(self.plan, run_b, gauge, metric) if run_b else None
+            number_a = None if not value_a else value_a.get("value")
+            number_b = None if not value_b else value_b.get("value")
             difference = absolute_difference(number_a, number_b)
             self.results.setItem(index, column, QTableWidgetItem("—" if difference is None else f"{difference:.6g}"))
             column += 1
-            self.results.setItem(index, column, QTableWidgetItem(percent_text(number_a, number_b)))
             if self.use_tolerance.isChecked():
-                column += 1
                 self.results.setItem(
                     index,
                     column,
                     QTableWidgetItem(tolerance_outcome(number_a, number_b, self.tolerance.value())),
                 )
+                column += 1
+            self.results.setItem(index, column, QTableWidgetItem(percent_text(number_a, number_b)))
+
+    def _sync_view_state(self) -> None:
+        self.plan.selected_row_ids = [row.row_id for row in self._checked_rows()]
+        self.plan.reference_a = str(self.run_a.currentData() or "")
+        self.plan.reference_b = str(self.run_b.currentData() or "")
+        self.plan.metric_key = str(self.metric.currentData() or "")
+        self.plan.tolerance_enabled = self.use_tolerance.isChecked()
+        self.plan.tolerance_percent = float(self.tolerance.value())
+        self.plan.selected_gauge_indexes = sorted({item.row() for item in self.gauges.selectedIndexes()})
+
+    def _apply_saved_view(self) -> None:
+        if self.plan.metric_key:
+            index = self.metric.findData(self.plan.metric_key)
+            if index >= 0:
+                self.metric.setCurrentIndex(index)
+        self.use_tolerance.setChecked(bool(self.plan.tolerance_enabled))
+        self.tolerance.setValue(float(self.plan.tolerance_percent or 5.0))
+
+    def _on_gauge_selection(self) -> None:
+        if self._building:
+            return
+        self.plan.selected_gauge_indexes = sorted({item.row() for item in self.gauges.selectedIndexes()})
+        self._refresh_comparison()
+
+    def _on_metric(self) -> None:
+        if not self._building:
+            self.plan.metric_key = str(self.metric.currentData() or "")
+        self._refresh_comparison()
+
+    def _on_reference_changed(self) -> None:
+        if self._building:
+            return
+        self.plan.reference_a = str(self.run_a.currentData() or "")
+        self.plan.reference_b = str(self.run_b.currentData() or "")
+        self._refresh_comparison()
+
+    def _on_tolerance(self) -> None:
+        if not self._building:
+            self.plan.tolerance_enabled = self.use_tolerance.isChecked()
+            self.plan.tolerance_percent = float(self.tolerance.value())
+        self._refresh_comparison()
 
     def _fill_outcome(self, metric: str, gauges: List[PlanGauge]) -> None:
         run_a = self._run_from_combo(self.run_a)

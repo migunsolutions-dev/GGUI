@@ -1,0 +1,9 @@
+boundaryField
+{
+    xmin { type slip; }
+    xmax { type zeroGradient; }
+    ymin { type slip; }
+    ymax { type slip; }
+    zmin { type slip; }
+    zmax { type slip; }
+}

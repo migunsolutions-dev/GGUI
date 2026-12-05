@@ -1,0 +1,8 @@
+dynamicFvMesh adaptiveFvMesh;
+refineInterval 3;
+unrefineInterval 3;
+maxRefinement 1;
+nBufferLayers 2;
+lowerRefineLevel 0.1;
+unrefineLevel 0.1;
+maxCells 200000000;

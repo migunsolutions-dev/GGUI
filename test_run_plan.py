@@ -18,28 +18,49 @@ from run_plan import (
     RunPlan,
     absolute_difference,
     apply_row_inputs,
+    case_identity,
     case_supports_row,
     comparison_kind,
     display_number,
+    gauge_distance,
     gauge_metric,
-    mesh_fingerprint,
+    line_key,
     note_settings_edit,
     percent_text,
     planned_min_cell_m,
+    result_column_headers,
     result_is_current,
+    sampling_line,
     signed_percent,
+    write_case_identity,
 )
 
 
 def _plan() -> RunPlan:
-    plan = RunPlan(
+    return RunPlan(
         stage="2D",
-        base_inputs={"mass_kg": 1.0, "radius": 0.2, "height": 0.2, "p_atm": 101325.0},
+        base_inputs={
+            "mass_kg": 1.0,
+            "rho_charge": 1630.0,
+            "energy_j_per_kg": 4.29e6,
+            "material_name": "TNT",
+            "t_atm": 288.15,
+            "radius": 0.2,
+            "height": 0.2,
+            "p_atm": 101325.0,
+            "height_of_burst": 0.0,
+            "charge_shape": "Sphere",
+            "initialization_source": "Direct Charge",
+            "bottom_boundary": "Reflecting slip wall",
+            "outer_boundary": "Open",
+            "top_boundary": "Open",
+            "source_model": "JWL_DETONATION",
+        },
         gauges=[PlanGauge("G1", 0.2, 0.0, 0.0), PlanGauge("G2", 0.0, 0.2, 0.0)],
         end_time_s=4.0e-5,
         p_atm=101325.0,
+        source_center=(0.0, 0.0, 0.0),
     )
-    return plan
 
 
 class ComparisonMath(unittest.TestCase):
@@ -81,17 +102,28 @@ class RowIsolation(unittest.TestCase):
 
     def test_old_result_is_hidden_after_an_edit_and_restored_when_undone(self):
         plan = _plan()
-        row = PlanRow("a", "A", cell_size=0.01, case_dir="unused", status=STATUS_COMPLETED)
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, status=STATUS_COMPLETED)
         plan.rows = [row]
-        row.result_fingerprint = mesh_fingerprint(plan, row)
-        row.cell_size = 0.02
-        note_settings_edit(plan, row)
-        self.assertEqual(row.status, STATUS_STALE)
-        self.assertFalse(result_is_current(plan, row))
-        row.cell_size = 0.01
-        note_settings_edit(plan, row)
-        self.assertEqual(row.status, STATUS_COMPLETED)
-        self.assertEqual(row.result_fingerprint, mesh_fingerprint(plan, row))
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row)
+            row.case_dir = root
+            row.result_fingerprint = case_identity(root)
+            self.assertTrue(result_is_current(plan, row))
+            row.cell_size = 0.02
+            note_settings_edit(plan, row)
+            self.assertEqual(row.status, STATUS_STALE)
+            self.assertFalse(result_is_current(plan, row))
+            other = PlanRow("b", "B", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, status=STATUS_REUSED)
+            other.case_dir = root
+            other.result_fingerprint = case_identity(root)
+            plan.rows.append(other)
+            self.assertTrue(result_is_current(plan, other))
+            row.cell_size = 0.01
+            note_settings_edit(plan, row)
+            self.assertEqual(row.status, STATUS_COMPLETED)
+            self.assertEqual(row.result_fingerprint, case_identity(root))
+            self.assertEqual(other.status, STATUS_REUSED)
+            self.assertEqual(other.result_fingerprint, case_identity(root))
 
     def test_planned_min_cell_and_comparison_kind(self):
         fixed = PlanRow("f", "Fixed", mesh_mode=MESH_FIXED, cell_size=0.02)
@@ -101,69 +133,187 @@ class RowIsolation(unittest.TestCase):
         plan = _plan()
         coarse = PlanRow("c", "Coarse", cell_size=0.02, max_level=3, refine_interval=3, status=STATUS_REUSED)
         fine = PlanRow("n", "Fine", cell_size=0.01, max_level=4, refine_interval=12, status=STATUS_REUSED)
-        for row in (coarse, fine):
-            row.result_fingerprint = mesh_fingerprint(plan, row)
-            row.case_dir = tempfile.gettempdir()
-        self.assertEqual(comparison_kind(plan, [coarse, fine]), "Sensitivity study")
+        plan.rows = [coarse, fine]
+        with tempfile.TemporaryDirectory() as root:
+            coarse_dir = os.path.join(root, "coarse")
+            fine_dir = os.path.join(root, "fine")
+            _write_case(coarse_dir, plan, coarse)
+            _write_case(fine_dir, plan, fine)
+            coarse.case_dir = coarse_dir
+            fine.case_dir = fine_dir
+            coarse.result_fingerprint = case_identity(coarse_dir)
+            fine.result_fingerprint = case_identity(fine_dir)
+            self.assertEqual(comparison_kind(plan, [coarse, fine]), "Sensitivity study")
+
+
+def _write_case(root: str, plan: RunPlan, row: PlanRow, *, mass_kg: float = None, selector: str = None, source_time: str = None) -> str:
+    os.makedirs(os.path.join(root, "constant"), exist_ok=True)
+    os.makedirs(os.path.join(root, "system"), exist_ok=True)
+    os.makedirs(os.path.join(root, "0.orig"), exist_ok=True)
+    os.makedirs(os.path.join(root, "postProcessing", "validationGauges2d", "0"), exist_ok=True)
+    cell = float(row.cell_size)
+    nx = 4
+    span = cell * nx
+    with open(os.path.join(root, "system", "blockMeshDict"), "w", encoding="utf-8") as handle:
+        handle.write(f"vertices (\n(0 0 0)\n({span} 0 0)\n);\nhex (0 1 2 3 0 4 5 3)\n({nx} 4 1)\n")
+    if row.mesh_mode == MESH_AMR:
+        mesh = (
+            "dynamicFvMesh adaptiveFvMesh;\n"
+            f"refineInterval {int(row.refine_interval)};\n"
+            f"unrefineInterval {int(row.refine_interval)};\n"
+            f"maxRefinement {int(row.max_level)};\n"
+            f"nBufferLayers {int(row.buffer_layers)};\n"
+            f"lowerRefineLevel {float(row.lower_threshold)};\n"
+            f"unrefineLevel {float(row.unrefine_threshold)};\n"
+            f"maxCells {int(row.max_cells)};\n"
+        )
+    else:
+        mesh = "dynamicFvMesh staticFvMesh;\n"
+    with open(os.path.join(root, "constant", "dynamicMeshDict"), "w", encoding="utf-8") as handle:
+        handle.write(mesh)
+    probes = "\n".join(f"({gauge.x} {gauge.y} {gauge.z})" for gauge in plan.gauges)
+    with open(os.path.join(root, "system", "controlDict"), "w", encoding="utf-8") as handle:
+        handle.write(f"endTime {plan.end_time_s};\npRef {plan.p_atm};\nprobeLocations\n(\n{probes}\n);\n")
+    mass = plan.base_inputs["mass_kg"] if mass_kg is None else mass_kg
+    rho = plan.base_inputs["rho_charge"]
+    chosen = selector or "sphericalMassToCell"
+    centre = plan.source_center or (0.0, 0.0, 0.0)
+    with open(os.path.join(root, "system", "setFieldsDict"), "w", encoding="utf-8") as handle:
+        handle.write(
+            f"{chosen}\n{{\n    rho {rho};\n    mass {mass};\n"
+            f"    centre ({centre[0]} {centre[1]} {centre[2]});\n}}\n"
+        )
+    with open(os.path.join(root, "ggui_jwl_energy.json"), "w", encoding="utf-8") as handle:
+        handle.write(
+            '{"material_name": "TNT", "user_inputs": {'
+            f'"E_charge_J_kg": {plan.base_inputs["energy_j_per_kg"]}, '
+            f'"rho0_kg_m3": {rho}, "W_kg": {mass}'
+            "}}\n"
+        )
+    with open(os.path.join(root, "0.orig", "p"), "w", encoding="utf-8") as handle:
+        handle.write(f"internalField uniform {plan.p_atm};\n")
+    with open(os.path.join(root, "0.orig", "T"), "w", encoding="utf-8") as handle:
+        handle.write(f"internalField uniform {plan.base_inputs['t_atm']};\n")
+    with open(os.path.join(root, "0.orig", "U"), "w", encoding="utf-8") as handle:
+        handle.write(
+            "boundaryField\n{\n"
+            "    ground { type slip; }\n"
+            "    outerRadius { type zeroGradient; }\n"
+            "    top { type zeroGradient; }\n"
+            "}\n"
+        )
+    with open(os.path.join(root, "log.blastFoam"), "w", encoding="utf-8") as handle:
+        handle.write("ClockTime = 4 s\nEnd\n")
+    if source_time is not None:
+        escaped = plan.source_case.replace("\\", "\\\\")
+        with open(os.path.join(root, "mapping_report.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"source_case": "' + escaped + '", "source_time": "' + source_time + '"}\n')
+    samples = ["# Probe 0 (0.2 0 0)", "# Probe 1 (0 0.2 0)"]
+    pressure_values = [101325, 180000, 220000, 250000, 160000, 120000, 101325, 101000, 100900, 100800]
+    for index in range(10):
+        samples.append(f"{index * 1.0e-6:.8e} {pressure_values[index]} {pressure_values[index]}")
+    text = "\n".join(samples) + "\n"
+    for field in ("p", "impulse"):
+        with open(os.path.join(root, "postProcessing", "validationGauges2d", "0", field), "w", encoding="utf-8") as handle:
+            handle.write(text if field == "p" else text.replace("250000", "1").replace("220000", "1"))
+    return root
 
 
 class ReuseAndHistory(unittest.TestCase):
-    def _write_case(self, root: str, *, adaptive: bool, cell: float, end: float, interval: int) -> str:
-        os.makedirs(os.path.join(root, "constant"), exist_ok=True)
-        os.makedirs(os.path.join(root, "system"), exist_ok=True)
-        os.makedirs(os.path.join(root, "postProcessing", "validationGauges2d", "0"), exist_ok=True)
-        nx = 4
-        span = cell * nx
-        with open(os.path.join(root, "system", "blockMeshDict"), "w", encoding="utf-8") as handle:
-            handle.write(
-                f"vertices (\n(0 0 0)\n({span} 0 0)\n);\nhex (0 1 2 3 0 4 5 3)\n({nx} 4 1)\n"
-            )
-        mesh = "dynamicFvMesh adaptiveFvMesh;\n" if adaptive else "dynamicFvMesh staticFvMesh;\n"
-        if adaptive:
-            mesh += (
-                f"refineInterval {interval};\nmaxRefinement 4;\nnBufferLayers 2;\n"
-                "lowerRefineLevel 0.1;\nunrefineLevel 0.1;\nmaxCells 200000000;\n"
-            )
-        with open(os.path.join(root, "constant", "dynamicMeshDict"), "w", encoding="utf-8") as handle:
-            handle.write(mesh)
-        with open(os.path.join(root, "system", "controlDict"), "w", encoding="utf-8") as handle:
-            handle.write(f"endTime {end};\nprobeLocations\n(\n(0.2 0 0)\n(0 0.2 0)\n);\n")
-        with open(os.path.join(root, "log.blastFoam"), "w", encoding="utf-8") as handle:
-            handle.write("ClockTime = 4 s\nEnd\n")
-        times = " ".join(f"{i * 1.0e-6:.8e}" for i in range(10))
-        # Arrival after t=0, peak, then return to atmosphere. Impulse stays rising.
-        pressures = " ".join(
-            ["101325"] + ["180000"] * 4 + ["250000"] + ["140000"] * 2 + ["101325"] + ["101000"]
-        )
-        impulses = " ".join(["0"] * 10)
-        lines = [
-            "# Probe 0 (0.2 0 0)",
-            "# Probe 1 (0 0.2 0)",
-        ]
-        for time_text, pressure, impulse in zip(times.split(), pressures.split(), impulses.split()):
-            lines.append(f"{time_text} {pressure} {pressure}")
-        # Rewrite as one sample per line with both probes.
-        samples = []
-        pressure_values = [101325, 180000, 220000, 250000, 160000, 120000, 101325, 101000, 100900, 100800]
-        for index, time_value in enumerate(i * 1.0e-6 for i in range(10)):
-            samples.append(f"{time_value:.8e} {pressure_values[index]} {pressure_values[index]}")
-        text = "\n".join(lines[:2] + samples) + "\n"
-        for field in ("p", "impulse"):
-            with open(
-                os.path.join(root, "postProcessing", "validationGauges2d", "0", field),
-                "w",
-                encoding="utf-8",
-            ) as handle:
-                handle.write(text if field == "p" else text.replace("250000", "1").replace("220000", "1"))
-        return root
-
     def test_matching_case_is_reusable_and_a_different_interval_is_not(self):
         plan = _plan()
         row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
         with tempfile.TemporaryDirectory() as root:
-            self._write_case(root, adaptive=True, cell=0.01, end=4.0e-5, interval=3)
+            _write_case(root, plan, row)
+            write_case_identity(root, plan, row)
             self.assertTrue(case_supports_row(root, plan, row))
+            self.assertEqual(case_identity(root), write_case_identity(root, plan, row))
             row.refine_interval = 12
+            self.assertFalse(case_supports_row(root, plan, row))
+
+    def test_mass_change_rejects_an_otherwise_identical_case(self):
+        plan = _plan()
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row, mass_kg=2.0)
+            self.assertFalse(case_supports_row(root, plan, row))
+            identity = case_identity(root)
+            self.assertTrue(identity)
+            row.case_dir = root
+            row.status = STATUS_COMPLETED
+            row.result_fingerprint = identity
+            self.assertFalse(result_is_current(plan, row))
+            write_case_identity(root, plan, row)
+            self.assertEqual(case_identity(root), "")
+
+    def test_plan_fingerprint_cannot_identify_an_older_case(self):
+        plan = _plan()
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        plan.rows = [row]
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row)
+            identity = case_identity(root)
+            self.assertTrue(identity)
+            row.case_dir = root
+            row.status = STATUS_REUSED
+            row.result_fingerprint = "not-the-case"
+            self.assertFalse(result_is_current(plan, row))
+            row.result_fingerprint = identity
+            self.assertTrue(result_is_current(plan, row))
+            reopened = RunPlan.from_dict(plan.to_dict())
+            reopened.rows[0].case_dir = root
+            reopened.rows[0].status = STATUS_REUSED
+            reopened.rows[0].result_fingerprint = identity
+            self.assertTrue(result_is_current(reopened, reopened.rows[0]))
+
+    def test_unresolved_latest_and_wrong_resolved_time_are_rejected(self):
+        plan = _plan()
+        plan.mapped = True
+        plan.source_case = "C:/source/case"
+        plan.source_time = "latest"
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row, source_time="latest")
+            self.assertFalse(case_supports_row(root, plan, row))
+            plan.source_time = "0.0002"
+            _write_case(root, plan, row, source_time="0.0001")
+            self.assertFalse(case_supports_row(root, plan, row))
+            plan.source_time = "0.0001"
+            self.assertTrue(case_supports_row(root, plan, row))
+
+    def test_direct_charge_ignores_a_stale_mapping_path_and_extra_probes(self):
+        plan = _plan()
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row)
+            with open(os.path.join(root, "case_2d.json"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    '{"dimension": "2D-axisymmetric", "initialization_source": "Direct Charge", '
+                    '"mapping": {"case_path": "C:/old/source", "specific_time": ""}}\n'
+                )
+            control = os.path.join(root, "system", "controlDict")
+            with open(control, "a", encoding="utf-8") as handle:
+                handle.write("\nprobeLocations\n(\n(0.2 0 0)\n(0 0.2 0)\n(0.4 0 0)\n);\n")
+            self.assertTrue(case_supports_row(root, plan, row))
+
+    def test_detonation_height_change_rejects_the_same_mesh(self):
+        plan = _plan()
+        plan.base_inputs["detonation_height"] = 0.0
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row)
+            os.makedirs(os.path.join(root, "constant"), exist_ok=True)
+            with open(os.path.join(root, "constant", "phaseProperties"), "w", encoding="utf-8") as handle:
+                handle.write("points ((0 0 0));\n")
+            self.assertTrue(case_supports_row(root, plan, row))
+            plan.base_inputs["detonation_height"] = 0.2
+            self.assertFalse(case_supports_row(root, plan, row))
+
+    def test_hemisphere_selector_is_not_a_sphere(self):
+        plan = _plan()
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row, selector="hemisphericalMassToCell")
             self.assertFalse(case_supports_row(root, plan, row))
 
     def test_truncated_impulse_is_not_a_completed_value(self):
@@ -171,17 +321,62 @@ class ReuseAndHistory(unittest.TestCase):
         plan.end_time_s = 1.0e-4
         row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, refine_interval=3)
         with tempfile.TemporaryDirectory() as root:
-            self._write_case(root, adaptive=True, cell=0.01, end=4.0e-5, interval=3)
+            _write_case(root, plan, row)
             row.case_dir = root
             row.status = STATUS_COMPLETED
-            row.result_fingerprint = mesh_fingerprint(plan, row)
-            # End time on the plan is later than the history, so the positive phase is incomplete.
+            write_case_identity(root, plan, row)
+            row.result_fingerprint = case_identity(root)
             impulse = gauge_metric(plan, row, 0, METRIC_IMPULSE)
             self.assertEqual(impulse["state"], "truncated")
             self.assertIsNone(impulse["value"])
             self.assertEqual(display_number(impulse), "truncated")
             peak = gauge_metric(plan, row, 0, METRIC_PEAK)
             self.assertEqual(peak["value"], 250000.0 - 101325.0)
+
+
+class DistanceAndColumns(unittest.TestCase):
+    def test_displaced_source_and_distinct_horizontal_directions(self):
+        plan = RunPlan(
+            stage="3D",
+            source_center=(0.4, 0.2, 0.3),
+            gauges=[
+                PlanGauge("East1", 0.5, 0.2, 0.3),
+                PlanGauge("East2", 0.7, 0.2, 0.3),
+                PlanGauge("North", 0.4, 0.2, 0.4),
+            ],
+        )
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[0]), 0.1)
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[1]), 0.3)
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[2]), 0.1)
+        self.assertEqual(line_key(plan, plan.gauges[0]), line_key(plan, plan.gauges[1]))
+        self.assertNotEqual(line_key(plan, plan.gauges[0]), line_key(plan, plan.gauges[2]))
+        self.assertEqual(
+            sampling_line(plan, plan.gauges[0], plan.gauges),
+            sampling_line(plan, plan.gauges[1], plan.gauges),
+        )
+        self.assertEqual(sampling_line(plan, plan.gauges[2], plan.gauges), "North")
+
+    def test_one_dimensional_distance_stays_radial(self):
+        plan = RunPlan(stage="1D", source_center=(0.0, 0.0, 0.0), gauges=[PlanGauge("G", 0.15, 0.0, 0.0)])
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[0]), 0.15)
+        shifted = RunPlan(stage="1D", source_center=(0.05, 0.0, 0.0), gauges=[PlanGauge("G", 0.15, 0.0, 0.0)])
+        self.assertAlmostEqual(gauge_distance(shifted, shifted.gauges[0]), 0.10)
+
+    def test_two_dimensional_distance_uses_height_of_burst(self):
+        plan = RunPlan(
+            stage="2D",
+            source_center=(0.0, 0.2, 0.0),
+            gauges=[PlanGauge("Ground", 0.3, 0.0, 0.0), PlanGauge("Level", 0.3, 0.2, 0.0)],
+        )
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[0]), (0.3 ** 2 + 0.2 ** 2) ** 0.5)
+        self.assertAlmostEqual(gauge_distance(plan, plan.gauges[1]), 0.3)
+
+    def test_percent_column_stays_last_when_tolerance_is_on(self):
+        headers = result_column_headers(["Run A", "Run B", "Run C"], "Run A", "Run B", True)
+        self.assertEqual(headers[3:6], ["Run A", "Run B", "Run C"])
+        self.assertEqual(headers[-3], "|B − A|")
+        self.assertEqual(headers[-2], "Tolerance")
+        self.assertEqual(headers[-1], "Run B vs Run A (%)")
 
 
 if __name__ == "__main__":
