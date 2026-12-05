@@ -4,7 +4,7 @@ Stage 1 is paused. This file records Stage 2 evidence. It does not close Stage 1
 
 ## Requirements — 5 Dec 2026
 
-The new screens are proposed in `ui_proposal_2026-12-05.html` and are not in the application yet. Calculations below were checked by `test_delivery_calculations.py` on constructed fields, not by a GUI session and not by a new solver run.
+The appearance for review is `ui_review_2026-12-05/ggui_appearance_review.pdf`, with the windows in `remap_validation.png`, `surface_loads.png`, and `relief_panel.png`. Those controls are not in the application yet. The curves, map, and table numbers in the images are illustrative. Calculations below were checked by `test_delivery_calculations.py` on constructed fields, not by a GUI session and not by a new solver run.
 
 | Requirement | Implementation | Evidence | Limit |
 | --- | --- | --- | --- |
