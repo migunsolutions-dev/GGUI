@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GGUI layout proposal — 5 Dec 2026</title>
+<style>
+  body { font-family: "Segoe UI", sans-serif; margin: 24px; color: #1c1c1c; background: #f4f4f4; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 18px; margin-top: 28px; }
+  p { max-width: 920px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .screen { background: #fff; border: 1px solid #c8c8c8; width: 640px; min-height: 360px; padding: 12px; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .box { border: 1px solid #b0b0b0; padding: 8px; margin-bottom: 8px; }
+  .new { outline: 2px solid #c47b00; background: #fff8e8; }
+  .note { width: 280px; background: #fff8e8; border-left: 4px solid #c47b00; padding: 8px 12px; }
+  .plot { height: 140px; border: 1px dashed #888; display: flex; align-items: center; justify-content: center; color: #555; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { border: 1px solid #ccc; padding: 3px 6px; text-align: left; }
+  .small { color: #555; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>One layout proposal for the remaining GGUI screens</h1>
+<p>Outlined regions are the additions. Everything else is a control that already exists. No new control is in the application until this layout is approved. AMR keeps the existing Dyn Refine group; this proposal adds no AMR control.</p>
+
+<h2>1. Validation tab — mode already named Remap Validation</h2>
+<div class="row">
+  <div class="screen">
+    <div class="bar"><span>Mode</span><b>Remap Validation</b><span>Current Run</span></div>
+    <div class="box">
+      <div>Remap: 1D → 2D</div>
+      <div>Field: Pressure</div>
+      <div class="new">Direction: along +X from the charge centre</div>
+      <div class="new">Graph: Profile along the ray</div>
+      <div class="small">Source physical time, target initialization time, and remap radius stay as they are now.</div>
+    </div>
+    <div class="plot new">Source and destination versus distance from the charge centre</div>
+    <table class="new">
+      <tr><th>Quantity</th><th>Source</th><th>Destination</th><th>Difference</th><th>Relative</th></tr>
+      <tr><td>Represented volume</td><td>both values</td><td></td><td>signed</td><td>where the source is not zero</td></tr>
+      <tr><td>Total mass</td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>Total energy</td><td></td><td></td><td></td><td></td></tr>
+      <tr><td>Product mass</td><td colspan="4">insufficient evidence, when the product field is absent</td></tr>
+    </table>
+  </div>
+  <div class="note">
+    <b>Where:</b> the existing Remap Validation page. Direction and Graph are added under Field.<br><br>
+    <b>After the calculation:</b> the existing plot shows either the ray profile or the cumulative mass or energy. The second choice is the other graph, not a second new window. At the outer radius the gap between the cumulative curves is the same shell sum as the table row.<br><br>
+    <b>Insufficient evidence</b> stays in that table cell and in the existing status line. The plot is left empty. A matching handoff shows a zero difference. A changed destination shows the signed difference.
+  </div>
+</div>
+
+<h2>2. 3D tab — surface loads through to loads.k</h2>
+<div class="row">
+  <div class="screen">
+    <div class="box">Boundaries — the six existing face selectors, unchanged</div>
+    <div class="box new">
+      <b>Surface loads</b>
+      <div>Surface: the selected wall, façade, or face set</div>
+      <div>Show: Peak reflected overpressure</div>
+      <div>Structural surface: the target node file</div>
+      <div>Export loads.k</div>
+    </div>
+    <div class="plot new">Map on the selected faces, or the resultant-force history</div>
+    <table class="new">
+      <tr><th>Time</th><th>Source force</th><th>Force reconstructed from loads.k</th><th>Difference</th></tr>
+      <tr><td colspan="4">A face with a short history is marked incomplete. The force at each time sums every face.</td></tr>
+    </table>
+  </div>
+  <div class="note">
+    <b>Where:</b> a new group directly under the existing Boundaries group on the 3D setup page. The map uses the existing field view. The force history replaces that view while Resultant force is selected.<br><br>
+    <b>One pass:</b> choose the surface, read the peak reflected overpressure and the positive-phase impulse, choose Resultant force, point at the structural quads, export, and read the transfer table.<br><br>
+    <b>Shown quantities</b> use gauge pressure from the boundary faces, in pascals, over the written time window. Positive pressure acts from the fluid into the structure. The export note states that the deck was checked by reconstruction, not by an LS-DYNA run.
+  </div>
+</div>
+
+<h2>3. 3D tab — one internal relief panel</h2>
+<div class="row">
+  <div class="screen">
+    <div class="box">Boundaries — unchanged</div>
+    <div class="box new">
+      <b>Relief panel</b>
+      <div>Zone name</div>
+      <div>Criterion: Pressure</div>
+      <div>pBurst, Pa</div>
+      <div>Open from the pressure jump across the panel: off</div>
+      <div>Partial opening: on</div>
+    </div>
+    <div class="plot">Existing pressure history, with the recorded opening time marked</div>
+  </div>
+  <div class="note">
+    <b>Where:</b> under Boundaries, separate from Surface loads.<br><br>
+    <b>The criterion label matches the dictionary.</b> With the jump option off, the panel opens when the larger of the two side pressures exceeds pBurst. With it on, the panel opens when the magnitude of the pressure difference exceeds pBurst. Neither label says overpressure, because the installed model does not subtract pRef.<br><br>
+    <b>After the run:</b> the existing history plot shows the gauge before and after the opening, and the opening time read from the solver. A case that stays closed has no opening mark.
+  </div>
+</div>
+
+<h2>4. AMR</h2>
+<p>No addition. The existing Dyn Refine group remains the control. The recorded trials did not justify a new release rule: a refined region behind the front can still contain a gradient, and the density residual could not drop that region while keeping the front. Coarsening behind an arbitrary front stays an open capability.</p>
+</body>
+</html>

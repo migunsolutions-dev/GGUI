@@ -2,6 +2,18 @@
 
 Stage 1 is paused. This file records Stage 2 evidence. It does not close Stage 1. The sections below are the investigation record. This status is the current decision list. A historical checkpoint does not reopen a closed measurement or authorize a deferred run.
 
+## Requirements — 5 Dec 2026
+
+The new screens are proposed in `ui_proposal_2026-12-05.html` and are not in the application yet. Calculations below were checked by `test_delivery_calculations.py` on constructed fields, not by a GUI session and not by a new solver run.
+
+| Requirement | Implementation | Evidence | Limit |
+| --- | --- | --- | --- |
+| Remap conservation | `validation/remap.py` cumulative shell sum and common-volume comparison | Unit test: identical fields differ by 0; a 10% denser destination differs by 0.1; an empty destination is insufficient evidence. The outer cumulative difference matches the table because both use the same shell sum. | Not shown in the Validation tab. No new solver handoff was integrated. |
+| Surface loads and `loads.k` | `validation/surface_loads.py` | Unit test and `lsdyna_example/`: a 1 m² face at 2500 Pa gives 2500 N; two faces give (1000, 4000, 0) N. The deck was reconstructed by parsing the keyword file. LS-DYNA was not run. | No surface can be selected in the GUI yet. |
+| AMR behind a front | Existing density-residual refinement, unchanged | The recorded interval-3 and interval-12 runs and the threshold trials. A refined wake can still hold a gradient, and the residual threshold could not release that wake while keeping the front. | Coarsening behind an arbitrary front stays open. No new control is proposed. The 320×320 run stays deferred. |
+| Opening panel | `validation/burst_panel.py` writes the installed `burstCyclicAMI` / `burstModel pressure` entry | The installed source compares `pBurst` with the larger side pressure, or with the pressure jump when `useDelta` is yes. `pRef` is not subtracted. The unit test checks that wording. | No closed case and no opening case have been solved, and the panel is not in the GUI. |
+| 3D Run Plan | Existing Run Plan tab | The functional 3D fixture comparison is already recorded. A real fixed-mesh row and a real AMR row through the tab, with a visible 3D field, are not. | The black viewport on `Case_3D_20261205_111612` is still open. |
+
 ## Status — 5 Dec 2026
 
 Verified, with the limit stated:

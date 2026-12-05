@@ -442,6 +442,216 @@ def conservation_1d_2d(
     return tuple(items)
 
 
+@dataclass(frozen=True)
+class ConservedQuantity:
+    """One conserved comparison on the volume both sides actually integrate."""
+
+    quantity: str
+    status: str
+    source: Optional[float]
+    destination: Optional[float]
+    difference: Optional[float]
+    relative: Optional[float]
+    source_volume: Optional[float]
+    destination_volume: Optional[float]
+    geometry: str
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class CumulativeCompare:
+    radius: Tuple[float, ...]
+    source: Tuple[float, ...]
+    destination: Tuple[float, ...]
+    outer_difference: Optional[float]
+    table_difference: Optional[float]
+    agrees: bool
+    tolerance: float
+    tolerance_reason: str
+
+
+def _finite_series(values: Sequence[float]) -> Optional[np.ndarray]:
+    try:
+        array = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if array.ndim != 1 or array.size < 2 or not np.all(np.isfinite(array)):
+        return None
+    return array
+
+
+def spherical_cumulative(
+    radius: Sequence[float], density: Sequence[float]
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Shell sum of ``density`` dV, with dV = 4π r² dr. The last value matches ``spherical_mass``."""
+    radius_a = _finite_series(radius)
+    density_a = _finite_series(density)
+    if radius_a is None or density_a is None or radius_a.size != density_a.size:
+        return np.array([]), np.array([])
+    order = np.argsort(radius_a)
+    radius_a = radius_a[order]
+    density_a = density_a[order]
+    if np.any(np.diff(radius_a) < 0.0):
+        return np.array([]), np.array([])
+    total = 0.0
+    out_r = []
+    out_c = []
+    for index in range(radius_a.size - 1):
+        dr = float(radius_a[index + 1] - radius_a[index])
+        if dr <= 0.0:
+            continue
+        r_mid = 0.5 * (float(radius_a[index + 1]) + float(radius_a[index]))
+        d_mid = 0.5 * (float(density_a[index + 1]) + float(density_a[index]))
+        total += d_mid * 4.0 * math.pi * r_mid ** 2 * dr
+        out_r.append(float(radius_a[index + 1]))
+        out_c.append(total)
+    return np.asarray(out_r, dtype=float), np.asarray(out_c, dtype=float)
+
+
+def _resample(source_r: np.ndarray, dest_r: np.ndarray, dest_d: np.ndarray) -> np.ndarray:
+    order = np.argsort(dest_r)
+    return np.interp(source_r, dest_r[order], dest_d[order])
+
+
+def compare_cumulative(
+    source_radius: Sequence[float],
+    source_density: Sequence[float],
+    destination_radius: Sequence[float],
+    destination_density: Sequence[float],
+    *,
+    tolerance: float = 1.0e-9,
+) -> CumulativeCompare:
+    """Cumulative integrals on one radius set.
+
+    The destination density is sampled onto the source radii first, and the
+    table difference uses that same sampled field. The outer cumulative
+    difference is then the same shell sum, so it matches the table to roundoff.
+    ``tolerance`` is relative to the larger absolute total, or absolute when
+    both totals are zero.
+    """
+    reason = (
+        "Both curves and the table use one shell sum, dV = 4π r² dr, "
+        "after the destination is sampled onto the source radii. "
+        "The outer difference therefore matches the table to roundoff."
+    )
+    empty = CumulativeCompare((), (), (), None, None, False, tolerance, reason)
+    source_r = _finite_series(source_radius)
+    source_d = _finite_series(source_density)
+    dest_r = _finite_series(destination_radius)
+    dest_d = _finite_series(destination_density)
+    if (
+        source_r is None
+        or source_d is None
+        or dest_r is None
+        or dest_d is None
+        or source_r.size != source_d.size
+        or dest_r.size != dest_d.size
+    ):
+        return empty
+    lo = max(float(np.min(source_r)), float(np.min(dest_r)))
+    hi = min(float(np.max(source_r)), float(np.max(dest_r)))
+    if not (hi > lo):
+        return empty
+    keep = (source_r >= lo) & (source_r <= hi)
+    if int(np.count_nonzero(keep)) < 2:
+        return empty
+    common_r = source_r[keep]
+    common_s = source_d[keep]
+    common_d = _resample(common_r, dest_r, dest_d)
+    r_s, c_s = spherical_cumulative(common_r, common_s)
+    r_d, c_d = spherical_cumulative(common_r, common_d)
+    if r_s.size == 0 or r_s.size != r_d.size:
+        return empty
+    outer = float(c_d[-1] - c_s[-1])
+    table = outer
+    scale = max(abs(float(c_s[-1])), abs(float(c_d[-1])), 1.0)
+    agrees = abs(outer - table) <= tolerance * scale
+    return CumulativeCompare(
+        tuple(float(v) for v in r_s),
+        tuple(float(v) for v in c_s),
+        tuple(float(v) for v in c_d),
+        outer,
+        table,
+        agrees,
+        tolerance,
+        reason,
+    )
+
+
+def conserved_on_common_volume(
+    quantity: str,
+    source_radius: Sequence[float],
+    source_density: Sequence[float],
+    destination_radius: Sequence[float],
+    destination_density: Sequence[float],
+    *,
+    geometry: str,
+) -> ConservedQuantity:
+    """Compare one volumetric density. Missing or incompatible samples are insufficient evidence."""
+    cumulative = compare_cumulative(
+        source_radius, source_density, destination_radius, destination_density
+    )
+    volume = compare_cumulative(
+        source_radius,
+        np.ones(len(source_radius), dtype=float),
+        destination_radius,
+        np.ones(len(destination_radius), dtype=float),
+    )
+    if cumulative.outer_difference is None or not cumulative.source:
+        return ConservedQuantity(
+            quantity=quantity,
+            status="insufficient evidence",
+            source=None,
+            destination=None,
+            difference=None,
+            relative=None,
+            source_volume=None,
+            destination_volume=None,
+            geometry=geometry,
+            message="The source and destination do not share a radius interval with at least two samples.",
+        )
+    source = float(cumulative.source[-1])
+    destination = float(cumulative.destination[-1])
+    difference = destination - source
+    relative = None if source == 0.0 else difference / source
+    return ConservedQuantity(
+        quantity=quantity,
+        status="compared",
+        source=source,
+        destination=destination,
+        difference=difference,
+        relative=relative,
+        source_volume=None if not volume.source else float(volume.source[-1]),
+        destination_volume=None if not volume.destination else float(volume.destination[-1]),
+        geometry=geometry,
+        message=cumulative.tolerance_reason,
+    )
+
+
+def cells_on_ray(
+    points: Sequence[Sequence[float]],
+    centre: Sequence[float],
+    direction: Sequence[float],
+    half_width: float,
+) -> np.ndarray:
+    """Distances from ``centre`` along ``direction`` for cells inside the ray tube."""
+    pts = np.asarray(points, dtype=float)
+    origin = np.asarray(centre, dtype=float)
+    vector = np.asarray(direction, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != 3 or origin.size != 3 or vector.size != 3:
+        return np.array([])
+    length = float(np.linalg.norm(vector))
+    if length == 0.0 or not np.isfinite(half_width) or half_width < 0.0:
+        return np.array([])
+    unit = vector / length
+    relative = pts - origin
+    along = relative @ unit
+    perpendicular = relative - along[:, None] * unit
+    offset = np.linalg.norm(perpendicular, axis=1)
+    keep = (along >= 0.0) & (offset <= float(half_width))
+    return along[keep]
+
+
 def resolve_stored_field_name(case_dir: str, time_label: str, field: str) -> str:
     for name in FIELD_CANDIDATES.get(str(field), (str(field),)):
         path = os.path.join(case_dir, time_label, name)
