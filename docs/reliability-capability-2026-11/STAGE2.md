@@ -23,7 +23,24 @@ Open. The decision each one still needs:
 - The gap between the saved 40 µs field writes. The 8 to 12 µs window was written every step and is listed above. An every-step write through 40 µs was not started.
 - Physical agreement with the reference curves in the Validation tab. Not established. VIPER was not used to choose a mesh setting.
 
-Stage 2 is not complete while the deferred convergence comparison and the unsolved coarsening capability remain open. The Run Plan tab, new Validation views, and LS-DYNA export are other work.
+Stage 2 is not complete while the deferred convergence comparison and the unsolved coarsening capability remain open. New Validation views and LS-DYNA export remain other work.
+
+## Run Plan — 5 Dec 2026
+
+The Run Plan tab compares one physical setup on more than one mesh. The saved plan is `docs/reliability-capability-2026-11/stage2_run_plan.ggui.json`. Open it with Open Model, choose the Run Plan tab, check Run 1 and Run 2, select G1 and G33, and set the metric to peak overpressure. Reference run A is Run 1 and comparison run B is Run 2.
+
+| Row | Mesh | What happened | Case | Clock |
+| --- | --- | --- | --- | --- |
+| Run 1 | AMR, base cell 0.013283 m, level 4, interval 3 | Reused | `_ggui_stage2/hemi_ivrep_3_a` | 363 s |
+| Run 2 | AMR, same base and level, interval 12 | Reused | `_ggui_stage2/hemi_ivrep_12_a` | 197 s |
+| Run 3 | Fixed, base cell 0.006641 m | Executed by the tab, then reused on reopen | `Work/Case_2D_20261205_133255` | 2 s |
+| Run 4 | AMR, level 3, interval 3 | Left pending | none | — |
+
+Run 1 and Run 2 change only the AMR update interval. The tab labels that pair a difference. On G1, 0.178514 m, the peak overpressure is 2.75915e7 Pa against 2.11419e7 Pa. The absolute difference is 6.44958e6 Pa and the signed deviation of Run 2 from Run 1 is −23.38%. On G33, 0.214413 m, the peaks are 2.27675e7 Pa and 2.04296e7 Pa, the absolute difference is 2.33794e6 Pa, and the deviation is −10.27%. Swapping A and B keeps the absolute difference and changes the G1 deviation to +30.51%, using Run 2 as the denominator. Those displayed peaks were recalculated from the probe files without the tab's metric function: G1 arrivals 24.394 µs and 25.311 µs, peaks 27591477.11 Pa and 21141899.69 Pa. The positive-phase impulse on both gauges is shown as truncated. The overpressure is still about 2 MPa at 40 µs, so the integral is not a completed positive-phase impulse. The farthest saved gauge has no arrival by 40 µs.
+
+This is mesh sensitivity for one charge and one changed interval. It is not a numerical convergence result and it is not agreement with a Validation-tab reference. Interval 12 costs about half the clock time and lowers these peaks by roughly 10 to 23 percent. The existing default, interval 3, stays in place. The fixed row reaches 40 µs, but the current fixed-mesh generator writes `sphereToCell` rather than the hemisphere mass selector used by the two AMR cases, so its solution is not a refinement of those runs. Run 4 was not started.
+
+The 320×320 fixed mesh of this hemisphere is still the smallest run that would remove adaptation as a variable. It was not started. One such run would not by itself prove convergence.
 
 ## Written specification
 

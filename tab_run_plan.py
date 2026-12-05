@@ -1,0 +1,647 @@
+"""Run Plan tab: one physical problem, several meshes, one comparison."""
+from __future__ import annotations
+
+from typing import Callable, List, Optional
+
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from run_plan import (
+    HISTORY_METRICS,
+    MESH_AMR,
+    MESH_FIXED,
+    METRIC_ARRIVAL,
+    METRIC_IMPULSE,
+    METRIC_IMPULSE_HISTORY,
+    METRIC_PEAK,
+    METRIC_PRESSURE,
+    RESULT_STATUSES,
+    STATUS_PENDING,
+    STATUS_REUSED,
+    STATUS_STALE,
+    PlanGauge,
+    PlanRow,
+    RunPlan,
+    absolute_difference,
+    comparison_kind,
+    display_number,
+    mesh_fingerprint,
+    metric_for_gauge,
+    new_row_id,
+    note_settings_edit,
+    percent_text,
+    planned_min_cell_m,
+    result_is_current,
+    sampling_line,
+    signed_percent,
+    tolerance_outcome,
+)
+
+try:
+    from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+    from matplotlib.figure import Figure
+except Exception:  # pragma: no cover - the plot is optional only if matplotlib is missing
+    FigureCanvasQTAgg = None
+    Figure = None
+
+METRIC_LABELS = (
+    ("Pressure history", METRIC_PRESSURE),
+    ("Cumulative impulse history", METRIC_IMPULSE_HISTORY),
+    ("Peak overpressure", METRIC_PEAK),
+    ("Positive-phase impulse", METRIC_IMPULSE),
+    ("Arrival time", METRIC_ARRIVAL),
+)
+_COLUMNS = (
+    "Use",
+    "Name",
+    "Mesh",
+    "Base cell [m]",
+    "Max level",
+    "Buffer layers",
+    "Update interval",
+    "Planned min cell [m]",
+    "Min cell reached [m]",
+    "Status",
+    "Runtime [s]",
+    "Case",
+)
+
+
+class TabRunPlan(QWidget):
+    sig_run_rows = pyqtSignal(list)
+    sig_stop = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.plan = RunPlan()
+        self._base_provider: Optional[Callable[[str], dict]] = None
+        self._building = False
+        self._build()
+        self._refresh_table()
+
+    def set_base_provider(self, provider: Callable[[str], dict]) -> None:
+        self._base_provider = provider
+
+    def export_state(self) -> dict:
+        return self.plan.to_dict()
+
+    def load_state(self, data) -> None:
+        self.plan = RunPlan.from_dict(data if isinstance(data, dict) else None)
+        self._building = True
+        index = self.stage.findText(self.plan.stage)
+        if index >= 0:
+            self.stage.setCurrentIndex(index)
+        self._building = False
+        self._refresh_base_label()
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def _build(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Stage"))
+        self.stage = QComboBox()
+        self.stage.addItems(["1D", "2D", "3D"])
+        self.stage.setCurrentText("2D")
+        self.stage.currentTextChanged.connect(self._on_stage)
+        top.addWidget(self.stage)
+        self.base_label = QLabel("No base case")
+        self.base_label.setWordWrap(True)
+        top.addWidget(self.base_label, 1)
+        use_base = QPushButton("Use current stage setup")
+        use_base.clicked.connect(self.capture_base)
+        top.addWidget(use_base)
+        layout.addLayout(top)
+
+        self.table = QTableWidget(0, len(_COLUMNS))
+        self.table.setHorizontalHeaderLabels(list(_COLUMNS))
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.setMinimumHeight(150)
+        self.table.itemChanged.connect(self._on_item_changed)
+        layout.addWidget(self.table, 2)
+
+        buttons = QHBoxLayout()
+        for label, slot in (
+            ("Add resolution", self.add_resolution),
+            ("Duplicate", self.duplicate_selected),
+            ("Remove", self.remove_selected),
+            ("Run selected", self.run_selected),
+        ):
+            button = QPushButton(label)
+            button.clicked.connect(slot)
+            buttons.addWidget(button)
+        stop = QPushButton("Stop")
+        stop.clicked.connect(self.sig_stop.emit)
+        buttons.addWidget(stop)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        more = QGroupBox("More AMR settings")
+        grid = QGridLayout(more)
+        self.refine_threshold = self._spin(0.1, 1.0)
+        self.unrefine_threshold = self._spin(0.1, 1.0)
+        self.max_cells = QSpinBox()
+        self.max_cells.setRange(1, 2_000_000_000)
+        self.max_cells.setValue(200_000_000)
+        grid.addWidget(QLabel("Refine threshold"), 0, 0)
+        grid.addWidget(self.refine_threshold, 0, 1)
+        grid.addWidget(QLabel("Unrefine threshold"), 0, 2)
+        grid.addWidget(self.unrefine_threshold, 0, 3)
+        grid.addWidget(QLabel("Cell-count limit"), 0, 4)
+        grid.addWidget(self.max_cells, 0, 5)
+        self.refine_threshold.editingFinished.connect(self._apply_more)
+        self.unrefine_threshold.editingFinished.connect(self._apply_more)
+        self.max_cells.editingFinished.connect(self._apply_more)
+        layout.addWidget(more)
+
+        lower = QSplitter(Qt.Vertical)
+        controls = QWidget()
+        controls_layout = QHBoxLayout(controls)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        self.gauges = QTableWidget(0, 3)
+        self.gauges.setHorizontalHeaderLabels(["Gauge", "Distance [m]", "Line"])
+        self.gauges.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.gauges.itemSelectionChanged.connect(self._refresh_comparison)
+        controls_layout.addWidget(self.gauges, 1)
+        side = QVBoxLayout()
+        side.addWidget(QLabel("Metric"))
+        self.metric = QComboBox()
+        for label, key in METRIC_LABELS:
+            self.metric.addItem(label, key)
+        self.metric.currentIndexChanged.connect(self._refresh_comparison)
+        side.addWidget(self.metric)
+        side.addWidget(QLabel("Reference run A"))
+        self.run_a = QComboBox()
+        self.run_b = QComboBox()
+        self.run_a.currentIndexChanged.connect(self._refresh_comparison)
+        self.run_b.currentIndexChanged.connect(self._refresh_comparison)
+        side.addWidget(self.run_a)
+        side.addWidget(QLabel("Comparison run B"))
+        side.addWidget(self.run_b)
+        self.use_tolerance = QCheckBox("Tolerance")
+        self.tolerance = self._spin(5.0, 1000.0)
+        self.tolerance.setSuffix(" %")
+        self.use_tolerance.toggled.connect(self._refresh_comparison)
+        self.tolerance.editingFinished.connect(self._refresh_comparison)
+        side.addWidget(self.use_tolerance)
+        side.addWidget(self.tolerance)
+        self.kind_label = QLabel("")
+        self.kind_label.setWordWrap(True)
+        side.addWidget(self.kind_label)
+        self.outcome = QLabel("")
+        self.outcome.setWordWrap(True)
+        side.addWidget(self.outcome)
+        side.addStretch(1)
+        controls_layout.addLayout(side)
+        lower.addWidget(controls)
+
+        plot_host = QWidget()
+        plot_layout = QVBoxLayout(plot_host)
+        plot_layout.setContentsMargins(0, 0, 0, 0)
+        self.plot_note = QLabel("")
+        plot_layout.addWidget(self.plot_note)
+        if FigureCanvasQTAgg is not None:
+            self.figure = Figure(figsize=(7, 3))
+            self.canvas = FigureCanvasQTAgg(self.figure)
+            plot_layout.addWidget(self.canvas)
+        else:
+            self.figure = None
+            self.canvas = None
+            plot_layout.addWidget(QLabel("Plot unavailable"))
+        lower.addWidget(plot_host)
+
+        self.results = QTableWidget(0, 1)
+        lower.addWidget(self.results)
+        layout.addWidget(lower, 3)
+        self.table.itemSelectionChanged.connect(self._load_more_from_selection)
+
+    def _spin(self, value: float, upper: float) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setDecimals(6)
+        spin.setRange(0.0, upper)
+        spin.setValue(value)
+        return spin
+
+    def _on_stage(self, stage: str) -> None:
+        if self._building:
+            return
+        self.plan.stage = stage
+        self._refresh_base_label()
+
+    def capture_base(self) -> None:
+        if self._base_provider is None:
+            self.base_label.setText("No stage setup is available")
+            return
+        captured = self._base_provider(self.stage.currentText())
+        if not captured:
+            self.base_label.setText("The stage has no setup to use")
+            return
+        self.plan.stage = self.stage.currentText()
+        self.plan.base_label = str(captured.get("label") or self.plan.stage)
+        self.plan.base_inputs = dict(captured.get("inputs") or {})
+        self.plan.p_atm = float(captured.get("p_atm") or 101325.0)
+        self.plan.end_time_s = captured.get("end_time_s")
+        self.plan.source_case = str(captured.get("source_case") or "")
+        self.plan.source_time = str(captured.get("source_time") or "")
+        self.plan.mapped = bool(captured.get("mapped"))
+        self.plan.gauges = list(captured.get("gauges") or [])
+        for row in self.plan.rows:
+            note_settings_edit(self.plan, row)
+        self._refresh_base_label()
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def _refresh_base_label(self) -> None:
+        if not self.plan.base_inputs:
+            self.base_label.setText("No base case")
+            return
+        mapped = ""
+        if self.plan.mapped:
+            mapped = f"  Source {self.plan.source_case} at {self.plan.source_time or 'latest'}"
+        self.base_label.setText(
+            f"{self.plan.base_label}   end {self.plan.end_time_s} s   "
+            f"{len(self.plan.gauges)} gauges   p_atm {self.plan.p_atm:g} Pa{mapped}"
+        )
+
+    def add_resolution(self) -> None:
+        cell = 0.05
+        level = 1
+        buffer_layers = 2
+        interval = 3
+        if self.plan.base_inputs:
+            try:
+                cell = float(self.plan.base_inputs.get("cell_size") or cell)
+            except (TypeError, ValueError):
+                cell = 0.05
+            level = int(self.plan.base_inputs.get("dyn_refine_max") or level)
+            buffer_layers = int(self.plan.base_inputs.get("n_buffer_layers_dynamic") or buffer_layers)
+            interval = int(self.plan.base_inputs.get("refine_interval") or interval)
+        mode = MESH_FIXED if self.plan.stage == "1D" else MESH_AMR
+        row = PlanRow(
+            row_id=new_row_id(),
+            name=f"Run {len(self.plan.rows) + 1}",
+            mesh_mode=mode,
+            cell_size=cell,
+            max_level=level,
+            buffer_layers=buffer_layers,
+            refine_interval=interval,
+            lower_threshold=float(self.plan.base_inputs.get("lower_refine_threshold") or 0.1),
+            unrefine_threshold=float(self.plan.base_inputs.get("unrefine_threshold") or 0.1),
+            max_cells=int(self.plan.base_inputs.get("dynamic_max_cells") or 200_000_000),
+        )
+        self.plan.rows.append(row)
+        self._refresh_table()
+
+    def duplicate_selected(self) -> None:
+        source = self._selected_rows()
+        if not source:
+            return
+        for row in source:
+            copy = PlanRow(
+                row_id=new_row_id(),
+                name=row.name + " copy",
+                mesh_mode=row.mesh_mode,
+                cell_size=row.cell_size,
+                max_level=row.max_level,
+                buffer_layers=row.buffer_layers,
+                refine_interval=row.refine_interval,
+                lower_threshold=row.lower_threshold,
+                unrefine_threshold=row.unrefine_threshold,
+                max_cells=row.max_cells,
+            )
+            self.plan.rows.append(copy)
+        self._refresh_table()
+
+    def remove_selected(self) -> None:
+        selected = {row.row_id for row in self._selected_rows()}
+        self.plan.rows = [row for row in self.plan.rows if row.row_id not in selected]
+        self._refresh_table()
+
+    def run_selected(self) -> None:
+        rows = [row for row in self._checked_rows() if row.status != "running"]
+        if rows:
+            self.sig_run_rows.emit([row.row_id for row in rows])
+
+    def _checked_rows(self) -> List[PlanRow]:
+        found = []
+        for index, row in enumerate(self.plan.rows):
+            item = self.table.item(index, 0)
+            if item is not None and item.checkState() == Qt.Checked:
+                found.append(row)
+        return found
+
+    def _selected_rows(self) -> List[PlanRow]:
+        indexes = sorted({item.row() for item in self.table.selectedIndexes()})
+        return [self.plan.rows[index] for index in indexes if 0 <= index < len(self.plan.rows)]
+
+    def row_by_id(self, row_id: str) -> Optional[PlanRow]:
+        for row in self.plan.rows:
+            if row.row_id == row_id:
+                return row
+        return None
+
+    def adopt_completed_case(self, row_id: str, case_dir: str, runtime_s: Optional[float], reached_m: Optional[float]) -> None:
+        row = self.row_by_id(row_id)
+        if row is None:
+            return
+        row.case_dir = case_dir
+        row.runtime_s = runtime_s
+        row.min_cell_reached_m = reached_m
+        row.result_fingerprint = mesh_fingerprint(self.plan, row)
+        row.status = STATUS_REUSED
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def mark_running(self, row_id: str) -> None:
+        row = self.row_by_id(row_id)
+        if row is None:
+            return
+        row.status = "running"
+        self._refresh_table()
+
+    def mark_finished(self, row_id: str, status: str, case_dir: str, runtime_s: Optional[float], reached_m: Optional[float]) -> None:
+        row = self.row_by_id(row_id)
+        if row is None:
+            return
+        row.status = status
+        row.case_dir = case_dir
+        row.runtime_s = runtime_s
+        row.min_cell_reached_m = reached_m
+        if status in RESULT_STATUSES:
+            row.result_fingerprint = mesh_fingerprint(self.plan, row)
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def _refresh_table(self) -> None:
+        checked = set()
+        if not self._building:
+            checked = {row.row_id for row in self._checked_rows()}
+        self._building = True
+        self.table.setRowCount(len(self.plan.rows))
+        amr_enabled = self.plan.stage != "1D"
+        for index, row in enumerate(self.plan.rows):
+            check = QTableWidgetItem("")
+            check.setCheckState(Qt.Checked if row.row_id in checked else Qt.Unchecked)
+            check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            self.table.setItem(index, 0, check)
+            self._text(index, 1, row.name, True)
+            mesh = QTableWidgetItem("AMR" if row.mesh_mode == MESH_AMR else "Fixed")
+            mesh.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
+            self.table.setItem(index, 2, mesh)
+            self._text(index, 3, f"{row.cell_size:.6g}", True)
+            self._text(index, 4, str(row.max_level), amr_enabled and row.mesh_mode == MESH_AMR)
+            self._text(index, 5, str(row.buffer_layers), amr_enabled and row.mesh_mode == MESH_AMR)
+            self._text(index, 6, str(row.refine_interval), amr_enabled and row.mesh_mode == MESH_AMR)
+            planned = planned_min_cell_m(row)
+            self._text(index, 7, "" if planned is None else f"{planned:.6g}", False)
+            reached = row.min_cell_reached_m
+            self._text(index, 8, "" if reached is None else f"{reached:.6g}", False)
+            self._text(index, 9, row.status, False)
+            self._text(index, 10, "" if row.runtime_s is None else f"{row.runtime_s:.4g}", False)
+            self._text(index, 11, row.case_dir, False)
+        self._building = False
+        self._fill_run_combos()
+        self._fill_gauges()
+        self._refresh_comparison()
+
+    def _text(self, row: int, column: int, text: str, editable: bool) -> None:
+        item = QTableWidgetItem(text)
+        flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+        if editable:
+            flags |= Qt.ItemIsEditable
+        item.setFlags(flags)
+        self.table.setItem(row, column, item)
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._building or item.row() >= len(self.plan.rows):
+            return
+        row = self.plan.rows[item.row()]
+        column = item.column()
+        text = item.text().strip()
+        try:
+            if column == 1:
+                row.name = text or row.name
+            elif column == 2:
+                row.mesh_mode = MESH_FIXED if text.lower().startswith("f") else MESH_AMR
+            elif column == 3:
+                row.cell_size = float(text)
+            elif column == 4:
+                row.max_level = int(float(text))
+            elif column == 5:
+                row.buffer_layers = int(float(text))
+            elif column == 6:
+                row.refine_interval = max(1, int(float(text)))
+        except ValueError:
+            self._refresh_table()
+            return
+        note_settings_edit(self.plan, row)
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def _load_more_from_selection(self) -> None:
+        rows = self._selected_rows()
+        if len(rows) != 1:
+            return
+        row = rows[0]
+        self.refine_threshold.setValue(row.lower_threshold)
+        self.unrefine_threshold.setValue(row.unrefine_threshold)
+        self.max_cells.setValue(int(row.max_cells))
+
+    def _apply_more(self) -> None:
+        rows = self._selected_rows()
+        if len(rows) != 1 or rows[0].mesh_mode != MESH_AMR:
+            return
+        row = rows[0]
+        row.lower_threshold = float(self.refine_threshold.value())
+        row.unrefine_threshold = float(self.unrefine_threshold.value())
+        row.max_cells = int(self.max_cells.value())
+        note_settings_edit(self.plan, row)
+        self._refresh_table()
+        self._refresh_comparison()
+
+    def _fill_gauges(self) -> None:
+        self.gauges.setRowCount(len(self.plan.gauges))
+        for index, gauge in enumerate(self.plan.gauges):
+            self.gauges.setItem(index, 0, QTableWidgetItem(gauge.name or f"G{index + 1}"))
+            self.gauges.setItem(index, 1, QTableWidgetItem(f"{gauge.distance_m:.6g}"))
+            self.gauges.setItem(index, 2, QTableWidgetItem(sampling_line(gauge)))
+
+    def _fill_run_combos(self) -> None:
+        current_a = self.run_a.currentData()
+        current_b = self.run_b.currentData()
+        self.run_a.blockSignals(True)
+        self.run_b.blockSignals(True)
+        self.run_a.clear()
+        self.run_b.clear()
+        usable = [row for row in self.plan.rows if result_is_current(self.plan, row)]
+        for row in usable:
+            self.run_a.addItem(row.name, row.row_id)
+            self.run_b.addItem(row.name, row.row_id)
+        self._select_combo(self.run_a, current_a, 0)
+        self._select_combo(self.run_b, current_b, 1 if len(usable) > 1 else 0)
+        self.run_a.blockSignals(False)
+        self.run_b.blockSignals(False)
+
+    def _select_combo(self, combo: QComboBox, row_id, fallback: int) -> None:
+        if row_id:
+            index = combo.findData(row_id)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+                return
+        if combo.count():
+            combo.setCurrentIndex(min(fallback, combo.count() - 1))
+
+    def _selected_gauges(self) -> List[PlanGauge]:
+        indexes = sorted({item.row() for item in self.gauges.selectedIndexes()})
+        return [self.plan.gauges[index] for index in indexes if 0 <= index < len(self.plan.gauges)]
+
+    def _run_from_combo(self, combo: QComboBox) -> Optional[PlanRow]:
+        row_id = combo.currentData()
+        return self.row_by_id(row_id) if row_id else None
+
+    def _checked_result_rows(self) -> List[PlanRow]:
+        checked = [row for row in self._checked_rows() if result_is_current(self.plan, row)]
+        if checked:
+            return checked
+        return [row for row in self.plan.rows if result_is_current(self.plan, row)]
+
+    def _refresh_comparison(self) -> None:
+        metric = self.metric.currentData()
+        gauges = self._selected_gauges()
+        runs = self._checked_result_rows()
+        kind = comparison_kind(self.plan, runs)
+        varied = ""
+        if kind == "Sensitivity study":
+            varied = " More than one mesh setting changes between the runs."
+        self.kind_label.setText((kind + "." + varied).strip())
+        self._draw(metric, gauges, runs)
+        self._fill_results(metric, gauges)
+        self._fill_outcome(metric, gauges)
+
+    def _draw(self, metric: str, gauges: List[PlanGauge], runs: List[PlanRow]) -> None:
+        if self.figure is None:
+            return
+        self.figure.clear()
+        axis = self.figure.add_subplot(111)
+        if metric in HISTORY_METRICS:
+            if len(gauges) != 1:
+                self.plot_note.setText("Select one gauge for a history.")
+                self.canvas.draw_idle()
+                return
+            self.plot_note.setText(gauges[0].name or "Gauge")
+            for row in runs:
+                result = metric_for_gauge(self.plan, row, gauges[0], metric)
+                series = result.get("series")
+                if not series:
+                    continue
+                axis.plot(series[0], series[1], label=row.name)
+            axis.set_xlabel("Time [s]")
+            axis.set_ylabel("Overpressure [Pa]" if metric == METRIC_PRESSURE else "Impulse [Pa·s]")
+        else:
+            if len(gauges) < 1:
+                self.plot_note.setText("Select gauges.")
+                self.canvas.draw_idle()
+                return
+            self.plot_note.setText("Distance from the source centre")
+            markers = {"ground": "o", "axis": "s", "origin": "x"}
+            for row in runs:
+                by_line = {}
+                for gauge in gauges:
+                    result = metric_for_gauge(self.plan, row, gauge, metric)
+                    if result.get("value") is None:
+                        continue
+                    line = sampling_line(gauge)
+                    by_line.setdefault(line, []).append((gauge.distance_m, result["value"], gauge.name))
+                for line, points in by_line.items():
+                    points.sort()
+                    axis.plot(
+                        [item[0] for item in points],
+                        [item[1] for item in points],
+                        marker=markers.get(line, "^"),
+                        label=f"{row.name} {line}",
+                    )
+            axis.set_xlabel("Distance from source centre [m]")
+            axis.set_ylabel(self.metric.currentText())
+        if axis.lines:
+            axis.legend(fontsize=8)
+        self.figure.subplots_adjust(left=0.12, right=0.98, top=0.95, bottom=0.22)
+        self.canvas.draw_idle()
+
+    def _fill_results(self, metric: str, gauges: List[PlanGauge]) -> None:
+        run_a = self._run_from_combo(self.run_a)
+        run_b = self._run_from_combo(self.run_b)
+        headers = ["Gauge", "Distance [m]", "Line"]
+        if run_a is not None:
+            headers.append(run_a.name)
+        if run_b is not None:
+            headers.append(run_b.name)
+        headers.append("|B − A|")
+        percent_header = "—"
+        if run_a is not None and run_b is not None:
+            percent_header = f"{run_b.name} vs {run_a.name} (%)"
+        headers.append(percent_header)
+        if self.use_tolerance.isChecked():
+            headers.append("Tolerance")
+        self.results.setColumnCount(len(headers))
+        self.results.setHorizontalHeaderLabels(headers)
+        self.results.setRowCount(len(gauges))
+        for index, gauge in enumerate(gauges):
+            values = {
+                "a": metric_for_gauge(self.plan, run_a, gauge, metric) if run_a else None,
+                "b": metric_for_gauge(self.plan, run_b, gauge, metric) if run_b else None,
+            }
+            self.results.setItem(index, 0, QTableWidgetItem(gauge.name))
+            self.results.setItem(index, 1, QTableWidgetItem(f"{gauge.distance_m:.6g}"))
+            self.results.setItem(index, 2, QTableWidgetItem(sampling_line(gauge)))
+            column = 3
+            if run_a is not None:
+                self.results.setItem(index, column, QTableWidgetItem(display_number(values["a"])))
+                column += 1
+            if run_b is not None:
+                self.results.setItem(index, column, QTableWidgetItem(display_number(values["b"])))
+                column += 1
+            number_a = None if not values["a"] else values["a"].get("value")
+            number_b = None if not values["b"] else values["b"].get("value")
+            difference = absolute_difference(number_a, number_b)
+            self.results.setItem(index, column, QTableWidgetItem("—" if difference is None else f"{difference:.6g}"))
+            column += 1
+            self.results.setItem(index, column, QTableWidgetItem(percent_text(number_a, number_b)))
+            if self.use_tolerance.isChecked():
+                column += 1
+                self.results.setItem(
+                    index,
+                    column,
+                    QTableWidgetItem(tolerance_outcome(number_a, number_b, self.tolerance.value())),
+                )
+
+    def _fill_outcome(self, metric: str, gauges: List[PlanGauge]) -> None:
+        run_a = self._run_from_combo(self.run_a)
+        run_b = self._run_from_combo(self.run_b)
+        if not self.use_tolerance.isChecked() or run_a is None or run_b is None or len(gauges) != 1:
+            self.outcome.setText("")
+            return
+        result_a = metric_for_gauge(self.plan, run_a, gauges[0], metric)
+        result_b = metric_for_gauge(self.plan, run_b, gauges[0], metric)
+        text = tolerance_outcome(result_a.get("value"), result_b.get("value"), self.tolerance.value())
+        self.outcome.setText(f"{gauges[0].name}: {text}")

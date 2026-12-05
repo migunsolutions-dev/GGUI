@@ -1,0 +1,232 @@
+{
+  "base_cell_after_setup": 0.013283,
+  "rows_before_run": [
+    {
+      "name": "Run 1",
+      "status": "pending",
+      "case": "",
+      "runtime_s": null,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 2",
+      "status": "pending",
+      "case": "",
+      "runtime_s": null,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 12
+    },
+    {
+      "name": "Run 3",
+      "status": "pending",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_2D_20261205_133255",
+      "runtime_s": null,
+      "cell": 0.006641,
+      "mesh": "fixed",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 4",
+      "status": "pending",
+      "case": "",
+      "runtime_s": null,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 3,
+      "interval": 3
+    }
+  ],
+  "dialogs": [],
+  "rows_after_run": [
+    {
+      "name": "Run 1",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_3_a",
+      "runtime_s": 363.0,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 2",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_12_a",
+      "runtime_s": 197.0,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 12
+    },
+    {
+      "name": "Run 3",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_2D_20261205_133255",
+      "runtime_s": 2.0,
+      "cell": 0.006641,
+      "mesh": "fixed",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 4",
+      "status": "pending",
+      "case": "",
+      "runtime_s": null,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 3,
+      "interval": 3
+    }
+  ],
+  "status_bar": "Ready",
+  "base_cell_unchanged": true,
+  "base_probe_count": 66,
+  "reopened_rows": [
+    {
+      "name": "Run 1",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_3_a",
+      "runtime_s": 363.0,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 2",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\hemi_ivrep_12_a",
+      "runtime_s": 197.0,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 4,
+      "interval": 12
+    },
+    {
+      "name": "Run 3",
+      "status": "reused",
+      "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\Case_2D_20261205_133255",
+      "runtime_s": 2.0,
+      "cell": 0.006641,
+      "mesh": "fixed",
+      "level": 4,
+      "interval": 3
+    },
+    {
+      "name": "Run 4",
+      "status": "pending",
+      "case": "",
+      "runtime_s": null,
+      "cell": 0.013283,
+      "mesh": "amr",
+      "level": 3,
+      "interval": 3
+    }
+  ],
+  "comparison": {
+    "headers": [
+      "Gauge",
+      "Distance [m]",
+      "Line",
+      "Run 1",
+      "Run 2",
+      "|B \u2212 A|",
+      "Run 2 vs Run 1 (%)"
+    ],
+    "rows": [
+      [
+        "G1",
+        "0.178514",
+        "ground",
+        "2.75915e+07",
+        "2.11419e+07",
+        "6.44958e+06",
+        "-23.38"
+      ],
+      [
+        "G33",
+        "0.214413",
+        "ground",
+        "2.27675e+07",
+        "2.04296e+07",
+        "2.33794e+06",
+        "-10.27"
+      ]
+    ]
+  },
+  "kind": "Difference.",
+  "screenshot": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\stage2_run_plan.png",
+  "screenshot_saved": true,
+  "impulse_comparison": {
+    "headers": [
+      "Gauge",
+      "Distance [m]",
+      "Line",
+      "Run 1",
+      "Run 2",
+      "|B \u2212 A|",
+      "Run 2 vs Run 1 (%)"
+    ],
+    "rows": [
+      [
+        "G1",
+        "0.178514",
+        "ground",
+        "truncated",
+        "truncated",
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        "G33",
+        "0.214413",
+        "ground",
+        "truncated",
+        "truncated",
+        "\u2014",
+        "\u2014"
+      ]
+    ]
+  },
+  "swapped_comparison": {
+    "headers": [
+      "Gauge",
+      "Distance [m]",
+      "Line",
+      "Run 2",
+      "Run 1",
+      "|B \u2212 A|",
+      "Run 1 vs Run 2 (%)"
+    ],
+    "rows": [
+      [
+        "G1",
+        "0.178514",
+        "ground",
+        "2.11419e+07",
+        "2.75915e+07",
+        "6.44958e+06",
+        "30.51"
+      ],
+      [
+        "G33",
+        "0.214413",
+        "ground",
+        "2.04296e+07",
+        "2.27675e+07",
+        "2.33794e+06",
+        "11.44"
+      ]
+    ]
+  },
+  "history_screenshot": "C:\\Users\\migun\\Desktop\\GGUI-runplan\\docs\\reliability-capability-2026-11\\stage2_run_plan_history.png",
+  "history_screenshot_saved": true,
+  "project_reads": true
+}

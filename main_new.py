@@ -20,6 +20,7 @@ from tab_1d import Tab1D
 from tab_2d import Tab2D
 from tab_time_history import TabTimeHistory
 from tab_validation import TabValidation
+from tab_run_plan import TabRunPlan
 from validation.current_run import RunSnapshot, SOURCE_CURRENT
 from dialogs import OutputFileOptionsDialog
 from time_history_dialog import TimeHistoryLocationsDialog
@@ -787,6 +788,16 @@ class BlastFoamApp(QMainWindow):
         self.tabs.addTab(self.tab_3d, "General 3D")
         self.tabs.addTab(self.tab_time_history, "Time History Viewer")
         self.tabs.addTab(self.tab_validation, "Validation & Verification")
+        self.tab_run_plan = TabRunPlan()
+        self.tab_run_plan.set_base_provider(self._run_plan_base)
+        self.tab_run_plan.sig_run_rows.connect(self._run_plan_rows)
+        self.tab_run_plan.sig_stop.connect(self.on_stop_request)
+        self._plan_queue = []
+        self._plan_active_row = None
+        self._plan_isolated = False
+        self._plan_isolated_run = False
+        self._plan_prepared_case = ""
+        self.tabs.addTab(self.tab_run_plan, "Run Plan")
         self.tabs.addTab(self.tab_pi_curves, "PI-Curves")
         self.tabs.addTab(self.tab_monte_carlo, "Monte-Carlo")
         self.tabs.addTab(self.tab_jotter, "Jotter")
@@ -954,6 +965,8 @@ class BlastFoamApp(QMainWindow):
                 self._output_file_options.dim3d.cycle_write = legacy_cycle_3d
             self._apply_output_file_options(self._output_file_options)
             self.current_project_path = os.path.abspath(path)
+            if hasattr(self, "tab_run_plan"):
+                self.tab_run_plan.load_state(project.get("gui_state", {}).get("run_plan"))
             self._release_open_project_runtime()
             selected = project.get("gui_state", {}).get(
                 "selected_primary_tab", "General 3D"
@@ -1436,6 +1449,8 @@ class BlastFoamApp(QMainWindow):
 
     def _on_prep_progress(self, name: str) -> None:
         self.status_bar.set_status(f"Preparing: {name}", "#f39c12")
+        if str(self.__dict__.get("_prep_kind", "")).startswith("plan"):
+            return
         setter = getattr(self.tab_2d, "set_preparation_step", None)
         if callable(setter):
             setter(name)
@@ -1453,6 +1468,8 @@ class BlastFoamApp(QMainWindow):
 
     def _set_preparation_ui(self, *, active: bool) -> None:
         """Disable conflicting actions and enable Cancel Preparation while active."""
+        if str(self.__dict__.get("_prep_kind", "")).startswith("plan"):
+            return
         is_1d = self.__dict__.get("_prep_kind") == "native_1d"
         tab = self.tab_1d if is_1d else getattr(self, "tab_2d", None)
         if tab is None:
@@ -1951,6 +1968,8 @@ class BlastFoamApp(QMainWindow):
                 selected_primary_tab=selected,
                 output_file_options=self._output_file_options,
             )
+            if hasattr(self, "tab_run_plan"):
+                payload.setdefault("gui_state", {})["run_plan"] = self.tab_run_plan.export_state()
             write_project_atomic(path, payload)
             self.status_bar.set_status("Project saved", "#2ecc71")
             return True
@@ -2670,8 +2689,9 @@ class BlastFoamApp(QMainWindow):
                         self.status_bar.set_status("Init blocked", "#e74c3c")
                         return
                     raise
-                self.active_case_dir_3d = case_dir
-                self.active_case_initialized_3d = False
+                if not getattr(self, "_plan_isolated", False):
+                    self.active_case_dir_3d = case_dir
+                    self.active_case_initialized_3d = False
                 if not getattr(inputs, "remap_enabled", False):
                     _cap_path = os.path.join(case_dir, "case_init_mode.json")
                     if os.path.isfile(_cap_path):
@@ -2680,7 +2700,7 @@ class BlastFoamApp(QMainWindow):
                             with open(_cap_path, "r", encoding="utf-8") as _cf:
                                 _cap_mode = json.load(_cf)
                             _cap_ws = (_cap_mode.get("charge_capture") or {}).get("warnings") or []
-                            if _cap_ws:
+                            if _cap_ws and not getattr(self, "_plan_isolated", False):
                                 QMessageBox.warning(
                                     self,
                                     "Charge capture",
@@ -2847,6 +2867,10 @@ class BlastFoamApp(QMainWindow):
                     except (OSError, ValueError, KeyError, TypeError):
                         final_mode = None
                 
+                if getattr(self, "_plan_isolated", False):
+                    self._plan_prepared_case = case_dir
+                    self.status_bar.set_status("3D Initialized", "#2ecc71")
+                    return
                 # Update viewer with charge center (no auto-adjust; user position is used)
                 self.tab_3d.viewer.load_case(
                     case_dir,
@@ -3037,6 +3061,7 @@ class BlastFoamApp(QMainWindow):
         cores: int = 1,
         mode="1D",
         intent: ExecutionIntent = ExecutionIntent.FRESH_FULL_PIPELINE,
+        isolated: bool = False,
     ):
         """Start solver with monitoring"""
         self.status_bar.set_status("Solver Running...", "#3498db")
@@ -3051,9 +3076,9 @@ class BlastFoamApp(QMainWindow):
         if mode == "2D":
             _sync_2d_decompose_subdomains(case_dir, cores)
         
-        if mode == "3D" and isinstance(self.tabs.currentWidget(), TabGeneral3D):
+        if not isolated and mode == "3D" and isinstance(self.tabs.currentWidget(), TabGeneral3D):
             self.view_timer.start(1000)
-        elif mode == "2D":
+        elif not isolated and mode == "2D":
             self.view_timer.start(1000)
 
         terminal_run = intent in (
@@ -3099,10 +3124,12 @@ class BlastFoamApp(QMainWindow):
         self._active_run_intent = intent
         self._active_result_storage_policy = policy
         self._run_user_interrupted = False
-        self.tab_time_history.begin_run(
-            mode, case_dir, keep_existing=intent == ExecutionIntent.RESUME
-        )
-        self._refresh_validation()
+        self._plan_isolated_run = bool(isolated)
+        if not isolated:
+            self.tab_time_history.begin_run(
+                mode, case_dir, keep_existing=intent == ExecutionIntent.RESUME
+            )
+            self._refresh_validation()
         # Queued delivery keeps status/viewport updates on the Qt GUI thread.
         self.runner.data_signal.connect(
             lambda p, t, s, dt: self.on_new_data(p, t, s, dt, mode),
@@ -3128,7 +3155,14 @@ class BlastFoamApp(QMainWindow):
             return
         if self.runner:
             self._run_user_interrupted = True
+            if getattr(self, "_plan_active_row", None):
+                self._plan_queue = []
             self.runner.stop()
+            if getattr(self, "_plan_active_row", None):
+                self.status_bar.stop_et_timing()
+                self.status_bar.set_status("Interrupted", "#e67e22")
+                self.view_timer.stop()
+                return
             self.status_bar.stop_et_timing()
             if getattr(self, "_active_run_mode", None) == "1D":
                 self.status_bar.set_status("Stopped by user", "#e67e22")
@@ -3145,6 +3179,14 @@ class BlastFoamApp(QMainWindow):
     
     def on_new_data(self, pressures, sim_time_s, step_n, dt_val, mode="1D"):
         """Handle new simulation data; retain prior stage metrics when updating another mode."""
+        if getattr(self, "_plan_isolated_run", False):
+            if mode == "1D":
+                self.status_bar.update_1d(step=step_n, tt=sim_time_s, dt=dt_val)
+            elif mode == "2D":
+                self.status_bar.update_2d(step=step_n, tt=sim_time_s, dt=dt_val)
+            elif mode == "3D":
+                self.status_bar.update_3d(step=step_n, tt=sim_time_s, dt=dt_val)
+            return
         if mode == "1D":
             self.status_bar.update_1d(step=step_n, tt=sim_time_s, dt=dt_val)
             if self.tabs.currentWidget() == self.tab_1d:
@@ -3380,6 +3422,319 @@ class BlastFoamApp(QMainWindow):
             else:
                 self.tab_2d.viewer.refresh_view()
 
+    def _run_plan_base(self, stage: str) -> dict:
+        from dataclasses import asdict
+
+        from run_plan import PlanGauge
+
+        if stage == "1D":
+            inputs = self.tab_1d.get_case_inputs()
+            gauges = [
+                PlanGauge(label or f"G{index + 1}", float(radius), 0.0, 0.0)
+                for index, (radius, label) in enumerate(getattr(inputs, "gauge_locations", ()) or ())
+            ]
+            return {
+                "label": "Spherical 1D",
+                "inputs": asdict(inputs),
+                "gauges": gauges,
+                "p_atm": float(inputs.p_atm),
+                "end_time_s": float(inputs.end_time_s),
+                "source_case": "",
+                "source_time": "",
+                "mapped": False,
+            }
+        if stage == "3D":
+            inputs = self.tab_3d.get_case_inputs()
+            gauges = [
+                PlanGauge(probe.name, float(probe.x), float(probe.y), float(probe.z))
+                for probe in self.probes_model.probes()
+            ]
+            mapped = bool(getattr(inputs, "remap_enabled", False))
+            return {
+                "label": "General 3D",
+                "inputs": asdict(inputs),
+                "gauges": gauges,
+                "p_atm": float(inputs.p_atm),
+                "end_time_s": float(inputs.end_time_s),
+                "source_case": str(getattr(inputs, "remap_case_path", "") or "") if mapped else "",
+                "source_time": str(getattr(inputs, "remap_specific_time", "") or "") if mapped else "",
+                "mapped": mapped,
+            }
+        inputs = self.tab_2d.get_case_inputs()
+        gauges = [
+            PlanGauge(probe.name, float(probe.radius), float(probe.height), 0.0)
+            for probe in inputs.probes
+        ]
+        mapped = inputs.initialization_source == "From 1D"
+        return {
+            "label": "Cylindrical 2D",
+            "inputs": asdict(inputs),
+            "gauges": gauges,
+            "p_atm": float(inputs.p_atm),
+            "end_time_s": float(inputs.end_time_s),
+            "source_case": inputs.mapping.case_path if mapped else "",
+            "source_time": inputs.mapping.specific_time if mapped else "",
+            "mapped": mapped,
+        }
+
+    def _plan_inputs(self, row):
+        from project_io import (
+            _case_inputs_1d_from_dict,
+            _case_inputs_2d_from_dict,
+            _case_inputs_from_dict,
+        )
+        from run_plan import apply_row_inputs
+
+        data = apply_row_inputs(self.tab_run_plan.plan, row)
+        stage = self.tab_run_plan.plan.stage
+        if stage == "1D":
+            return _case_inputs_1d_from_dict(data)
+        if stage == "3D":
+            return _case_inputs_from_dict(data)
+        return _case_inputs_2d_from_dict(data)
+
+    def _plan_candidates(self, row) -> list:
+        found = []
+        for item in self.tab_run_plan.plan.rows:
+            if item.case_dir:
+                found.append(item.case_dir)
+            if item.kept_case_dir:
+                found.append(item.kept_case_dir)
+        root = os.path.join(self.base_projects_path or "", "_ggui_stage2")
+        if os.path.isdir(root):
+            names = sorted(
+                os.listdir(root),
+                key=lambda name: (0 if name.startswith("hemi_ivrep_") else 1, name),
+            )
+            for name in names:
+                path = os.path.join(root, name)
+                if os.path.isdir(path):
+                    found.append(path)
+        return found
+
+    def _run_plan_rows(self, row_ids) -> None:
+        if self._prep_is_active() or (self.runner and self.runner.isRunning()):
+            self.status_bar.set_status("Busy", "#e67e22")
+            return
+        self._plan_queue = [
+            row_id for row_id in row_ids if self.tab_run_plan.row_by_id(row_id) is not None
+        ]
+        self._plan_start_next()
+
+    def _plan_start_next(self) -> None:
+        if not self._plan_queue:
+            self._plan_active_row = None
+            return
+        row_id = self._plan_queue.pop(0)
+        row = self.tab_run_plan.row_by_id(row_id)
+        if row is None:
+            self._plan_start_next()
+            return
+        from run_plan import clock_time_s, min_cell_reached, reusable_case
+
+        case_dir = reusable_case(self.tab_run_plan.plan, row, self._plan_candidates(row))
+        if case_dir:
+            self.tab_run_plan.adopt_completed_case(
+                row_id,
+                case_dir,
+                clock_time_s(case_dir),
+                min_cell_reached(case_dir, float(row.cell_size), row.mesh_mode),
+            )
+            QTimer.singleShot(0, self._plan_start_next)
+            return
+        self._plan_active_row = row_id
+        self.tab_run_plan.mark_running(row_id)
+        try:
+            stage = self.tab_run_plan.plan.stage
+            if stage == "1D":
+                self._plan_prepare_1d(row)
+            elif stage == "3D":
+                self._plan_prepare_3d(row)
+            else:
+                self._plan_prepare_2d(row)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            self._plan_mark(row_id, "failed", "", None, None)
+            self._plan_active_row = None
+            self._plan_queue = []
+            self.status_bar.set_status("Stopped/Failed", "#e74c3c")
+
+    def _plan_prepare_2d(self, row) -> None:
+        from preparation_service_2d import NativePrepContext, prepare_native_2d_case
+        from preparation_worker_qt import PreparationStep, PreparationWorker
+
+        inputs = self._plan_inputs(row)
+        checked = validate_case_inputs_2d(inputs)
+        if not checked.valid:
+            self._plan_mark(row.row_id, "failed", "", None, None)
+            self._plan_active_row = None
+            self._plan_queue = []
+            self.status_bar.set_status("2D validation failed", "#e74c3c")
+            return
+        mapping_report = None
+        effective = inputs
+        if inputs.initialization_source == "From 1D":
+            mapping_report = validate_mapping_source(inputs)
+            if not mapping_report.valid:
+                self._plan_mark(row.row_id, "failed", "", None, None)
+                self._plan_active_row = None
+                self._plan_queue = []
+                self.status_bar.set_status("2D mapping blocked", "#e74c3c")
+                return
+            effective = replace(
+                inputs,
+                mapping=replace(
+                    inputs.mapping,
+                    time_mode="specific",
+                    specific_time=mapping_report.source_time,
+                ),
+            )
+        expected_cells = checked.domain.total_cells if checked.domain is not None else None
+        ctx = NativePrepContext(
+            inputs=effective,
+            case_root=self._resolved_case_root(),
+            openfoam_bashrc=self.openfoam_bashrc,
+            make_case_name=self.service.make_case_name,
+            expected_cells=expected_cells,
+            mapping_report=mapping_report,
+        )
+
+        def _work(cancel_token, progress):
+            return prepare_native_2d_case(ctx, cancel_token, progress)
+
+        worker = PreparationWorker(
+            [PreparationStep("Native 2D initialization", _work)],
+            openfoam_bashrc=self.openfoam_bashrc,
+            parent=self,
+        )
+        self._begin_preparation(
+            worker,
+            kind="plan_2d",
+            on_ok=self._plan_prep_ok,
+            on_err=self._plan_prep_failed,
+            on_cancel=self._plan_prep_failed,
+        )
+
+    def _plan_prepare_1d(self, row) -> None:
+        from preparation_service_1d import prepare_native_1d_case
+        from preparation_worker_qt import PreparationStep, PreparationWorker
+
+        inputs = self._plan_inputs(row)
+        root = self._resolved_case_root()
+        bashrc = self.openfoam_bashrc
+
+        def work(cancel_token, progress):
+            return prepare_native_1d_case(inputs, root, bashrc, cancel_token, progress)
+
+        worker = PreparationWorker(
+            [PreparationStep("Initialize 1D", work)],
+            parent=self,
+        )
+        self._begin_preparation(
+            worker,
+            kind="plan_1d",
+            on_ok=self._plan_prep_ok,
+            on_err=self._plan_prep_failed,
+            on_cancel=self._plan_prep_failed,
+        )
+
+    def _plan_prepare_3d(self, row) -> None:
+        self._plan_prepared_case = ""
+        self._plan_isolated = True
+        try:
+            self.on_initialize_model_3d(self._plan_inputs(row))
+        finally:
+            self._plan_isolated = False
+        case_dir = self._plan_prepared_case
+        if not case_dir:
+            self._plan_mark(row.row_id, "failed", "", None, None)
+            self._plan_active_row = None
+            self._plan_queue = []
+            self.status_bar.set_status("Stopped/Failed", "#e74c3c")
+            return
+        self._plan_launch(case_dir)
+
+    def _plan_prep_ok(self, result) -> None:
+        self._finish_preparation_controls(success=True)
+        payload = getattr(result, "payload", None) or {}
+        case_dir = payload.get("case_dir")
+        if not case_dir:
+            self._plan_mark(self._plan_active_row, "failed", "", None, None)
+            self._plan_active_row = None
+            self._plan_queue = []
+            self.status_bar.set_status("Stopped/Failed", "#e74c3c")
+            return
+        self._plan_launch(case_dir)
+
+    def _plan_prep_failed(self, result) -> None:
+        self._finish_preparation_controls(success=False)
+        cancelled = bool(getattr(result, "cancelled", False))
+        self._plan_mark(
+            self._plan_active_row,
+            "interrupted" if cancelled else "failed",
+            "",
+            None,
+            None,
+        )
+        self._plan_active_row = None
+        self._plan_queue = []
+        self.status_bar.set_status("Interrupted" if cancelled else "Stopped/Failed", "#e67e22" if cancelled else "#e74c3c")
+
+    def _plan_launch(self, case_dir: str) -> None:
+        row = self.tab_run_plan.row_by_id(self._plan_active_row)
+        cores = 1
+        if row is not None:
+            try:
+                cores = max(1, int(getattr(self._plan_inputs(row), "cores", 1) or 1))
+            except (TypeError, ValueError):
+                cores = 1
+        try:
+            build_execution_plan(case_dir, cores, ExecutionIntent.RESUME)
+            intent = ExecutionIntent.RESUME
+        except ExecutionPreparationError as exc:
+            if str(exc).startswith("No resumable saved time exists"):
+                intent = ExecutionIntent.INITIALIZED_SOLVER_RUN
+            else:
+                self._plan_mark(self._plan_active_row, "failed", case_dir, None, None)
+                self._plan_active_row = None
+                self._plan_queue = []
+                self.status_bar.set_status("Stopped/Failed", "#e74c3c")
+                return
+        self._start_solver(
+            case_dir,
+            cores=cores,
+            mode=self.tab_run_plan.plan.stage if self.tab_run_plan.plan.stage in ("1D", "2D", "3D") else "2D",
+            intent=intent,
+            isolated=True,
+        )
+
+    def _plan_mark(self, row_id, status, case_dir, runtime_s, reached) -> None:
+        if not row_id or not hasattr(self, "tab_run_plan"):
+            return
+        self.tab_run_plan.mark_finished(row_id, status, case_dir or "", runtime_s, reached)
+
+    def _plan_on_finished(self, success: bool, case_dir: str, interrupted: bool) -> None:
+        from run_plan import clock_time_s, min_cell_reached
+
+        row = self.tab_run_plan.row_by_id(self._plan_active_row)
+        if success:
+            status = "completed"
+        elif interrupted:
+            status = "interrupted"
+        else:
+            status = "failed"
+        runtime = clock_time_s(case_dir) if case_dir else None
+        reached = None
+        if row is not None and case_dir:
+            reached = min_cell_reached(case_dir, float(row.cell_size), row.mesh_mode)
+        self._plan_mark(self._plan_active_row, status, case_dir, runtime, reached)
+        self._plan_active_row = None
+        if status != "completed":
+            self._plan_queue = []
+            return
+        QTimer.singleShot(0, self._plan_start_next)
+
     def on_simulation_finished(self, success):
         """Handle simulation completion"""
         state = self.__dict__
@@ -3403,7 +3758,11 @@ class BlastFoamApp(QMainWindow):
         self._active_run_intent = None
         self._active_result_storage_policy = None
         self._run_user_interrupted = False
+        self._plan_isolated_run = False
         self.status_bar.stop_et_timing()
+        if state.get("_plan_active_row"):
+            self._plan_on_finished(bool(success), finished_case_dir or "", user_interrupted)
+            return
         if finished_mode == "1D":
             self.tab_1d.end_live_graph()
             refresh_1d = getattr(self.tab_1d, "refresh_remap_status", None)
