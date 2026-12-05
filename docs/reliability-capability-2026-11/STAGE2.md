@@ -11,7 +11,8 @@ Verified, with the limit stated:
 - `beginUnrefine`, a higher unrefine threshold, a wider domain, runtime buffer 6, and base cell = D were measured. None of them replaced the defaults. The density-residual threshold cannot release the wake and keep the front on this charge. No new coarsening rule was added.
 - The AMR restart crash, stale `tetBasePtIs` after opening a saved refined mesh, is fixed. Resumes of the completed interval-12 and 4D cases, and one interrupt/resume, exited 0 with probes left on. The October `probes::updateMesh` signal 11 stays the paused Stage 1 item.
 - A 3D hemisphere whose centre lies on one reflecting face is generated. `hemisphericalMassToCell` drops cells on the negative side of that face. Density stays 1630 kg/m³. The represented-mass error is the whole-cell stair step: 0.815 kg at 0.05 m (−18.5%, 4 cells), 1.0432 kg at 0.02 m (+4.32%, 80 cells), and 0.98452 kg at 0.01 m (−1.55%, 604 cells). An interior probe at 0.01 m kept 604 of 1208 ball centres and filled none below the plane. That is mass geometry on these meshes, not a blast-solution claim. The 2D dictionary does not write a normal.
-- One short fixed-mesh hemisphere was run from the existing controls. Domain 0.2 m, cell 0.01 m, 20×20×20, 604 charge cells, 0.98452 kg. Initialize, Run, Interrupt, and Resume were used. The first solve wrote times through 15.677 µs. Resume opened that time and reached 15.970 µs. The OpenFOAM reader then reported 8000 cells at 15.970 µs. This is an early-time control check, not a validation window.
+- One short fixed-mesh hemisphere was run from the existing controls. Domain 0.2 m, cell 0.01 m, 20×20×20, 604 charge cells, 0.98452 kg. Initialize, Run, Interrupt, and Resume were used. The first solve wrote times through 15.677 µs. Resume opened that time and reached 15.970 µs. The OpenFOAM reader then reported 8000 cells at 15.970 µs. This is an early-time control check, not a validation window. `stage2_hemi3d_gui.py --verify` re-reads that case and exits 0. The pass test is the dictionary, the init log, and the solver log. The viewport time is not part of it.
+- From 8 to 12 µs, `hemi_front_steps` writes every step of the level-4 hemisphere. It is a copy of `hemi_ref_L4` with the end time and the top-level write control changed. The startup mesh has 6464 level-4 cells. On all 137 steps that do not update the mesh, and on the update steps, the ground, axis, and 45° fronts stay inside the level-4 outer face. The smallest face leads are 0.0934, 0.0937, and 0.1007 h0, about one and a half level-4 cells. The ground front at 9.9995 µs matches the baseline 10 µs front. This is that early window, not the gap between the 40 µs writes.
 - `SolverRunner` was passing `verify_restart` to `build_execution_plan`, which does not take that argument. The worker thread raised `TypeError` and the process aborted with `0xC0000409` before `blastFoam` started. The extra argument was removed. The same unused argument was removed from the one-step preparation call.
 
 Open. The decision each one still needs:
@@ -19,7 +20,7 @@ Open. The decision each one still needs:
 - Coarsening behind an arbitrary front. The density-residual threshold is exhausted on the tested charge. A different indicator or a distance rule is a new mechanism and was not added.
 - The 84.8 MPa keep-seed pulse. It is real in the probe file and absent from the baseline. Its cause is not identified. `beginUnrefine` stays off. A diagnostic rerun is not required to keep that default.
 - Positive-phase impulse. Every impulse quoted through 40 µs is truncated. Closing the positive phase would be a longer run on a domain the wave has not left. It is not started.
-- Where the front sits between mesh updates. Saved times show the front inside the level-4 face at those writes. They do not show the interval between adaptations.
+- The gap between the saved 40 µs field writes. The 8 to 12 µs window was written every step and is listed above. An every-step write through 40 µs was not started.
 - Physical agreement with the reference curves in the Validation tab. Not established. VIPER was not used to choose a mesh setting.
 
 Stage 2 is not complete while the deferred convergence comparison and the unsolved coarsening capability remain open. The Run Plan tab, new Validation views, and LS-DYNA export are other work.
@@ -535,7 +536,7 @@ Interrupt, resume, and a live time-slider check of the new 3D shape were not exe
 | 2D hemisphere | Preserved. Level-1 init still uses the old dictionary shape |
 | 84.8 MPa keep-seed pulse | Recorded. Cause unresolved |
 | Impulse through 40 µs | Truncated. Not the full positive phase |
-| Saved-time front coverage | Does not prove the front between adaptations |
+| Saved-time front coverage | 8 to 12 µs was written every step. The front stays inside the level-4 face between updates in that window. The 40 µs gap was not |
 | One finer mesh | Not a convergence proof. The deferred fixed-mesh reference was not started |
 | Finer 3D mass check, interrupt/resume of the new shape | Mass measured at 0.02 m and 0.01 m. One short GUI run at 0.01 m, 604 charge cells. See the 5 Dec section |
 
@@ -561,3 +562,23 @@ Run, Interrupt, and Resume went through the existing buttons. The first log open
 Before that run, Run aborted the process with `0xC0000409` and never started `blastFoam`. `SolverRunner.run` called `build_execution_plan(..., verify_restart=True)`. The function has no such parameter, so the worker raised `TypeError`. That argument was added in `e32e64e` and was not implemented. It is removed there and on the one-step preparation call. No label, default, or message was changed.
 
 Several earlier `Case_3D_20261205_110*` and `1110*` directories were 0.05 m inits with 4 charge cells, created while the abort was being traced. They were not solved and they are not results.
+
+The GUI script's first report exited 1. The hemisphere selector and the resume were already in the case. The script also required a viewport time, and that time stayed empty because the view was released while the solver ran. One flag treated `hemisphericalMassToCell` as a spherical selector. `--verify` reads `Case_3D_20261205_111612` without starting Qt or `blastFoam`. It requires the hemisphere region, at least 200 charge cells, mass within 0.06 kg of 1 kg, no `FOAM FATAL`, and a second mesh open at a saved time that the case then runs past. That check exits 0. The result is `stage2_hemi3d_verify.json`.
+
+## Front between updates — 5 Dec
+
+The saved fields on `hemi_ref_L4` are every 10 µs. Adaptation is every 3 steps. Those writes show the front inside the level-4 face. On the baseline ground line at 10 µs the face lead is 0.1557 h0. They do not show the steps in between.
+
+The question for this run was whether, in that thin-lead window, the front leaves the level-4 outer face on a step that does not update the mesh. `hemi_front_steps` is a new directory. It copies `0`, `constant`, and `system` from `hemi_ref_L4`. The startup mesh has 6464 level-4 cells. `dynamicMeshDict`, `phaseProperties`, `fvSchemes`, `fvSolution`, and `setFieldsDict` match the source. `endTime` is 12 µs and the top-level write is every step. `hemi_ref_L4` was not modified. The solver exited 0. There is no `FOAM FATAL`.
+
+From 8 to 12 µs there are 205 written steps, 137 of them with no refine or unrefine logged on that step. The front is the same sector cut as the 13 Nov audit: the farthest sector cell above 1.5 atm, against the outer face of the farthest level-4 cell in that sector.
+
+| Sector | Steps with no mesh update | Front outside the level-4 face | Smallest face lead |
+| --- | --- | --- | --- |
+| Ground | 137 | 0 | 0.0934 h0 |
+| Axis | 137 | 0 | 0.0937 h0 |
+| 45° ± 8° | 137 | 0 | 0.1123 h0 between updates, 0.1007 h0 on an update step |
+
+A level-4 cell is `h0/16`, so 0.0934 h0 is about one and a half fine cells. The ground front at 9.9995 µs is 6.0706 h0 and the level-4 face is 6.2262 h0, the same figures as the baseline write at 10 µs. That step has 6208 cells. The baseline write has 6382. The fronts match. The meshes are not cell-for-cell the same write. The smallest lead in the window is earlier than the 10 µs snapshot, near 9.6 µs, and it is still inside the face.
+
+The other outcome, a front that crosses the finest face between updates, did not occur in this window. The gap between the later saved writes, including 40 µs, was not measured. An every-step write across that longer run was not started. This is one charge, interval 3, and the early window. It is not a convergence result.

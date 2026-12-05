@@ -1,0 +1,18 @@
+{
+  "case": "\\\\wsl.localhost\\Ubuntu-20.04\\home\\naor\\OpenFOAM\\naor-9\\run\\Work\\_ggui_stage2\\Case_3D_20261205_111612",
+  "exists": true,
+  "selector": true,
+  "spherical_selector": false,
+  "solver_set_volume_m3": 0.000604,
+  "solver_set_mass_kg": 0.9845200000000001,
+  "solver_selected_cells": 604,
+  "foam_fatal": false,
+  "mesh_open_times": [
+    "0",
+    "1.56765509643e-05"
+  ],
+  "latest_time_s": 1.59697484791e-05,
+  "saved_time_count": 58,
+  "resumed_past_saved_time": true,
+  "ok": true
+}
