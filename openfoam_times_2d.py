@@ -217,3 +217,82 @@ def poly_mesh_dir_at_or_before(case_dir: str, time_value: float) -> Optional[str
 
 def abs_tol_for(time_value: float) -> float:
     return max(1e-15, abs(float(time_value)) * 1e-12)
+
+
+_MESH_OBJECT_NAMES = ("points", "faces", "owner", "boundary")
+
+
+def _closed_object_tail(tail: bytes) -> bool:
+    """True when the object ends on ``)`` or ``}``, ignoring the OpenFOAM footer."""
+    lines = []
+    for raw in tail.decode("utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if line:
+            lines.append(line)
+    while lines and (lines[-1].startswith("//") or lines[-1].startswith("/*")):
+        lines.pop()
+    if not lines:
+        return False
+    return lines[-1][-1] in ")}"
+
+
+def openfoam_object_complete(path: str) -> bool:
+    """True when an OpenFOAM object exists and its write has closed.
+
+    The FoamFile header sits after the C++ banner, and a finished file ends
+    on ``)`` or ``}`` before the trailing separator banner. A file that is
+    still being written has neither.
+    """
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return False
+    if size <= 0:
+        return False
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(4096)
+            stream.seek(max(0, size - 400))
+            tail = stream.read()
+    except OSError:
+        return False
+    if b"FoamFile" not in head:
+        return False
+    return _closed_object_tail(tail)
+
+
+def mesh_dir_complete(poly_mesh_dir: str) -> bool:
+    if not poly_mesh_dir or not os.path.isdir(poly_mesh_dir):
+        return False
+    return all(
+        openfoam_object_complete(os.path.join(poly_mesh_dir, name))
+        for name in _MESH_OBJECT_NAMES
+    )
+
+
+def mesh_dir_for_display(case_dir: str, time_label: str) -> Optional[str]:
+    """Mesh that belongs with ``time_label``.
+
+    A time directory that contains ``polyMesh`` is an adaptive mesh for that
+    time. An incomplete one is not replaced by the constant mesh, because the
+    field at that time belongs to the new mesh.
+    """
+    time_mesh = os.path.join(case_dir, str(time_label), "polyMesh")
+    if os.path.isdir(time_mesh):
+        return time_mesh if mesh_dir_complete(time_mesh) else None
+    constant_mesh = os.path.join(case_dir, "constant", "polyMesh")
+    if mesh_dir_complete(constant_mesh):
+        return constant_mesh
+    return None
+
+
+def frame_files_ready(case_dir: str, time_label: str, field_name: str) -> bool:
+    """Mesh and the requested field are both closed for the same time."""
+    if not case_dir or not time_label:
+        return False
+    field_path = os.path.join(case_dir, str(time_label), str(field_name or "p"))
+    if not openfoam_object_complete(field_path):
+        return False
+    return mesh_dir_for_display(case_dir, time_label) is not None

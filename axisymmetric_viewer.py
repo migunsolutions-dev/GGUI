@@ -13,8 +13,10 @@ from PyQt5.QtWidgets import QSizePolicy
 from openfoam_times_2d import (
     LIVE_FOLLOW_LABEL,
     TIME_ZERO_LABEL,
+    frame_files_ready,
     list_numeric_time_entries,
     make_single_time_case_view,
+    mesh_dir_for_display,
     opening_time_entry,
     poly_mesh_dir_at_or_before,
     poly_mesh_dir_for_time_zero,
@@ -247,9 +249,11 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._selected_time_value: float = 0.0
         self._live_follow: bool = False
         self._resolved_display_time: Optional[float] = None
+        self._shown_frame_token: Optional[tuple] = None
         self._of_view_root: Optional[str] = None
         self._of_view_label: Optional[str] = None
         self._of_view_case: Optional[str] = None
+        self._of_view_token: Optional[tuple] = None
         super().__init__(parent)
         self._gui_thread_id = int(QThread.currentThreadId()) if QThread.currentThreadId() else None
         self._coalesce_timer = QTimer(self)
@@ -387,6 +391,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._available_time_entries = []
         self._times_catalog_loaded = False
         self._resolved_display_time = None
+        self._shown_frame_token = None
         self._discard_of_view_root()
         if self._plotter and not self._shutdown:
             try:
@@ -434,6 +439,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._selected_time_value = float(tval)
         self._available_time_entries = [(float(tval), label)]
         self._resolved_display_time = None
+        self._shown_frame_token = None
         self._discard_of_view_root()
         self._emit_times_changed()
         if self._plotter and self._assert_gui_thread():
@@ -470,6 +476,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._of_view_root = None
         self._of_view_label = None
         self._of_view_case = None
+        self._of_view_token = None
 
     def _single_time_foam_file(self) -> Optional[str]:
         """Foam file in a one-time-dir view of the case, or None to use the real case."""
@@ -477,10 +484,12 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         label = self._selected_time_label or TIME_ZERO_LABEL
         if not case:
             return None
+        token = self._display_frame_token()
         if (
             self._of_view_root
             and self._of_view_case == case
             and self._of_view_label == label
+            and self._of_view_token == token
             and os.path.isdir(self._of_view_root)
         ):
             return os.path.join(self._of_view_root, "case.foam")
@@ -493,6 +502,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         self._of_view_root = root
         self._of_view_label = label
         self._of_view_case = case
+        self._of_view_token = token
         return os.path.join(root, "case.foam")
 
     def enable_live_follow(self) -> None:
@@ -546,8 +556,15 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         entries = list_numeric_time_entries(self.current_case_dir)
         self._available_time_entries = list(entries)
         if self._live_follow and entries:
-            self._selected_time_label = entries[-1][1]
-            self._selected_time_value = float(entries[-1][0])
+            field_name = str(self.current_field or "p")
+            chosen = None
+            for tval, label in reversed(entries):
+                if frame_files_ready(self.current_case_dir, label, field_name):
+                    chosen = (float(tval), label)
+                    break
+            if chosen is not None:
+                self._selected_time_value = chosen[0]
+                self._selected_time_label = chosen[1]
         current = [label for _, label in self._available_time_entries]
         # Refreshing must not change a pinned selection; only grow the Time list.
         if current != previous:
@@ -794,7 +811,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                 pass
             self._scalar_bar_actor = None
         try:
-            self._plotter.remove_scalar_bar()
+            self._plotter.remove_scalar_bar(render=False)
         except Exception:
             pass
 
@@ -804,12 +821,48 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         vtk_reader = getattr(reader, "reader", reader)
         vtk_reader.UpdateTimeStep(float(time_value))
 
+    @staticmethod
+    def _file_token(path: str):
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return None
+        modified = getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))
+        return (int(stat.st_size), int(modified))
+
+    def _display_frame_token(self):
+        """Identity of one closed mesh-and-field pair. None while either is unfinished."""
+        case = self.current_case_dir
+        label = self._selected_time_label
+        field = str(self.current_field or "p")
+        if not case or not frame_files_ready(case, label, field):
+            return None
+        mesh = mesh_dir_for_display(case, label)
+        owner = os.path.join(mesh, "owner") if mesh else ""
+        return (
+            os.path.normcase(os.path.abspath(case)),
+            str(label),
+            field,
+            self._file_token(owner),
+            self._file_token(os.path.join(case, str(label), field)),
+            bool(self.show_mesh_lines),
+            bool(self.mirrored_view),
+        )
+
     def _refresh_axisymmetric_result(self) -> None:
         if not self._plotter or not HAS_PV or not self.current_case_dir or self._shutdown:
             return
         try:
             if self._live_follow:
                 self._sync_available_times_from_case()
+            token = self._display_frame_token()
+            # The on-screen frame stays until the next mesh and field are both
+            # closed for the same time. Repeating the current pair does not
+            # remove it.
+            if self._dynamic_actors and (
+                token is None or token == self._shown_frame_token
+            ):
+                return
             mesh_dir = self._poly_mesh_for_selected_time(self.current_case_dir)
             owner_count = self.count_owner_cells(mesh_dir) if mesh_dir else None
             if owner_count is not None:
@@ -841,9 +894,6 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             if self._shutdown:
                 return
             matched = float(self._selected_time_value)
-            self._last_refresh_time = matched
-            self._resolved_display_time = matched
-            self._cell_count_time = matched
 
             internal_mesh = None
             if isinstance(data, pv.MultiBlock):
@@ -875,8 +925,6 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     )
                 surface = surface.copy(deep=True)
                 surface.points[:, 2] = 0.0
-
-            self._clear_dynamic_actors()
 
             field = self.current_field
             available = list(surface.array_names)
@@ -914,6 +962,13 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
 
             self._last_surface_cells = int(surface.n_cells)
             field_actor = None
+            if not (display.n_points > 0 and field_ok):
+                if self._dynamic_actors:
+                    return
+            else:
+                # Remove the previous actors only after the replacement exists
+                # in memory, and do not render until that replacement is added.
+                self._clear_dynamic_actors()
             if display.n_points > 0 and field_ok:
                 # Never use show_edges on the filled surface: VTK triangulates
                 # for rasterization and would draw false diagonals (and mirrored
@@ -989,6 +1044,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     position="upper_left",
                     color="red",
                     font_size=9,
+                    render=False,
                 )
 
             radius, height = self._frame_extents(internal_mesh.bounds)
@@ -1011,9 +1067,9 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     render=False,
                 )
                 self._dynamic_actors.append(charge_actor)
-            self._add_meridional_bounds(r0, radius, 0.0, height)
+            self._add_meridional_bounds(r0, radius, 0.0, height, render=False)
 
-            self._add_time_annotation(float(matched))
+            self._add_time_annotation(float(matched), render=False)
 
             if self._show_probes and self._probes_data:
                 marker_r = max(0.02, 2.0 * self._cell_size) if self._cell_size > 0 else 0.05
@@ -1044,6 +1100,11 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
 
             self._apply_meridional_camera(force=self._first_load)
             self._first_load = False
+            if field_ok and field_actor is not None:
+                self._shown_frame_token = token
+                self._last_refresh_time = matched
+                self._resolved_display_time = matched
+                self._cell_count_time = matched
             if not self._shutdown:
                 self._plotter.render()
         except Exception as exc:
@@ -1060,7 +1121,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             except Exception:
                 pass
 
-    def _add_time_annotation(self, time_value: float) -> None:
+    def _add_time_annotation(self, time_value: float, *, render: bool = True) -> None:
         if not self._plotter or self._shutdown:
             return
         suffix = " [Live]" if self._live_follow else ""
@@ -1070,6 +1131,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             color="black",
             font_size=10,
             shadow=True,
+            render=render,
         )
         self._dynamic_actors.append(t_shadow)
 
@@ -1079,7 +1141,9 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         xmin, xmax, ymin, ymax, _zmin, _zmax = bounds
         return (max(abs(xmin), abs(xmax), 1e-9), max(ymax - ymin, ymax, 1e-9))
 
-    def _add_meridional_bounds(self, r0: float, r1: float, y0: float, y1: float) -> None:
+    def _add_meridional_bounds(
+        self, r0: float, r1: float, y0: float, y1: float, *, render: bool = True
+    ) -> None:
         if not self._plotter or self._shutdown:
             return
         frame = pv.lines_from_points(
@@ -1093,7 +1157,9 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                 ]
             )
         )
-        actor = self._plotter.add_mesh(frame, color="#7f8c8d", line_width=1, reset_camera=False)
+        actor = self._plotter.add_mesh(
+            frame, color="#7f8c8d", line_width=1, reset_camera=False, render=render
+        )
         self._dynamic_actors.append(actor)
 
     def _apply_meridional_camera(self, force: bool = True) -> None:

@@ -26,10 +26,12 @@ from ui_metrics import FORM_ROW_SPACING
 from openfoam_times_2d import (
     LIVE_FOLLOW_LABEL,
     TIME_ZERO_LABEL,
+    frame_files_ready,
     list_numeric_time_entries,
     list_numeric_time_labels,
     make_single_time_case_view,
     match_reader_time_value,
+    openfoam_object_complete,
     opening_time_entry,
     pick_opening_time,
     poly_mesh_dir_at_or_before,
@@ -41,6 +43,18 @@ from tab_2d import Tab2D, compact_spin_text
 from viewer_widget import BlastViewerWidget
 
 app = QApplication.instance() or QApplication([])
+
+
+def _closed_object(path: Path, body: str = "value 1;\n}") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"FoamFile {{ version 2.0; }}\n{body}\n", encoding="utf-8")
+
+
+def _closed_constant_mesh(root: Path) -> None:
+    mesh = root / "constant" / "polyMesh"
+    for name in ("points", "faces", "owner"):
+        _closed_object(mesh / name, "0\n(\n)\n")
+    _closed_object(mesh / "boundary", "0\n(\n)\n}\n")
 
 
 def _touch_case_tree(root: Path, times, *, mesh_at=None) -> None:
@@ -189,12 +203,60 @@ class OpenFOAMTimeHelperTests(unittest.TestCase):
             self.assertFalse(os.path.isdir(view))
 
 
+class PreviewSurfaceTests(unittest.TestCase):
+    def test_pre_run_preview_does_not_fill_any_selected_face(self):
+        viewer = BlastViewerWidget.__new__(BlastViewerWidget)
+        added = []
+
+        class _Plotter:
+            def add_mesh(self, mesh, **kwargs):
+                added.append(kwargs)
+
+            def add_text(self, text, **kwargs):
+                added.append(text)
+
+        viewer._plotter = _Plotter()
+        viewer._face_plane = lambda bounds, name: name
+        viewer._outline = lambda mesh: "edges"
+        for name in ("maxX", "minX", "maxY", "minY", "maxZ", "minZ"):
+            added.clear()
+            viewer.selected_surface = name
+            viewer._draw_preview_faces((0.0, 1.0, 0.0, 1.0, 0.0, 1.0))
+            colors = [item.get("color") for item in added if isinstance(item, dict)]
+            self.assertNotIn("#2980b9", colors)
+            self.assertNotIn("#d5dbe1", colors)
+            self.assertTrue(all(item.get("opacity", 1.0) == 1.0 or item.get("color") == "black" for item in added if isinstance(item, dict)))
+            self.assertIn(f"{name} wall", added)
+
+
 class ViewerTimeSelectionTests(unittest.TestCase):
     def setUp(self):
         self.viewer = AxisymmetricViewerWidget()
 
     def tearDown(self):
         self.viewer.shutdown_viewer()
+
+    def test_replacing_a_frame_does_not_render_the_cleared_scene(self):
+        calls = []
+
+        class _Plotter:
+            def remove_actor(self, actor, reset_camera=False, render=True):
+                calls.append(("actor", render))
+
+            def remove_scalar_bar(self, **kwargs):
+                calls.append(("bar", kwargs.get("render", True)))
+
+        original = self.viewer._plotter
+        self.viewer._plotter = _Plotter()
+        self.viewer._dynamic_actors = ["mesh"]
+        self.viewer._probe_actors = []
+        self.viewer._scalar_bar_actor = "bar"
+        try:
+            self.viewer._clear_dynamic_actors()
+        finally:
+            self.viewer._plotter = original
+        self.assertTrue(calls)
+        self.assertTrue(all(rendered is False for _kind, rendered in calls))
 
     def test_case_with_later_times_opens_at_zero(self):
         with tempfile.TemporaryDirectory() as td:
@@ -314,10 +376,31 @@ class ViewerTimeSelectionTests(unittest.TestCase):
                 self.viewer.load_case(str(root))
                 self.viewer.enable_live_follow()
             self.assertTrue(self.viewer.live_follow)
+            _closed_constant_mesh(root)
             (root / "2e-07").mkdir()
-            (root / "2e-07" / "p").write_text("x", encoding="utf-8")
+            _closed_object(root / "2e-07" / "p")
             self.viewer._sync_available_times_from_case()
             self.assertEqual(self.viewer.selected_time_label, "2e-07")
+
+    def test_live_follow_ignores_a_field_that_is_still_being_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            _closed_constant_mesh(root)
+            with mock.patch.object(self.viewer, "request_refresh"):
+                self.viewer.load_case(str(root))
+                self.viewer.enable_live_follow()
+            (root / "2e-07").mkdir()
+            (root / "2e-07" / "p").write_text("FoamFile {\n1.0\n", encoding="utf-8")
+            self.viewer._dynamic_actors = ["previous-frame"]
+            self.viewer._shown_frame_token = self.viewer._display_frame_token()
+            with mock.patch.object(self.viewer, "_clear_dynamic_actors") as clear:
+                self.viewer._refresh_axisymmetric_result()
+            clear.assert_not_called()
+            self.assertEqual(self.viewer._dynamic_actors, ["previous-frame"])
+            self.assertNotEqual(self.viewer.selected_time_label, "2e-07")
+            self.assertFalse(frame_files_ready(str(root), "2e-07", "p"))
+            self.assertFalse(openfoam_object_complete(str(root / "2e-07" / "p")))
 
     def test_live_follow_refresh_reads_local_single_time_view(self):
         with tempfile.TemporaryDirectory() as td:

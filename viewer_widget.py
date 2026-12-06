@@ -440,19 +440,20 @@ class BlastViewerWidget(QWidget):
         return edges if edges is not None and edges.n_points else None
 
     def _draw_preview_faces(self, bounds):
+        """Mark the selected domain face without filling it.
+
+        The pre-run preview keeps the wireframe domain and the charge geometry.
+        A filled face hid that geometry and looked like a solid wall. The
+        selected name stays available to the surface tools.
+        """
         if not self._plotter:
             return
         selected = self.selected_surface or "maxX"
-        for name in ("minX", "maxX", "minY", "maxY", "minZ", "maxZ"):
-            face = self._face_plane(bounds, name)
-            if name == selected:
-                self._plotter.add_mesh(face, color="#2980b9", lighting=False, reset_camera=False)
-                edges = self._outline(face)
-                if edges is not None:
-                    self._plotter.add_mesh(edges, color="black", line_width=4, reset_camera=False)
-                self._plotter.add_text(f"{name} wall", position="upper_left", font_size=12, color="black")
-            else:
-                self._plotter.add_mesh(face, color="#d5dbe1", opacity=0.55, lighting=False, reset_camera=False)
+        face = self._face_plane(bounds, selected)
+        edges = self._outline(face)
+        if edges is not None:
+            self._plotter.add_mesh(edges, color="black", line_width=4, reset_camera=False)
+        self._plotter.add_text(f"{selected} wall", position="upper_left", font_size=12, color="black")
 
     def _boundary_blocks(self, data):
         if not isinstance(data, pv.MultiBlock) or "boundary" not in data.keys():
