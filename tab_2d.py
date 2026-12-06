@@ -123,7 +123,17 @@ class CompactDoubleSpinBox(QDoubleSpinBox):
     """Setup numeric field: right-aligned compact display, stored value unchanged."""
 
     def textFromValue(self, value: float) -> str:
+        special = str(self.specialValueText() or "")
+        # An undefined field sits on minimum-1. Show its label, not that sentinel.
+        if special and float(value) <= float(self.minimum()) + 1e-12:
+            return special
         return compact_spin_text(float(value), self.decimals())
+
+    def valueFromText(self, text: str) -> float:
+        special = str(self.specialValueText() or "")
+        if special and str(text).strip() == special:
+            return float(self.minimum())
+        return super().valueFromText(text)
 
 
 def latest_case_1d_dir(work_root: str) -> str:
@@ -285,7 +295,22 @@ class Tab2D(QWidget):
         mode = self._import_mode
         if mode == ImportMode2D.IMPORTED_2D_UNINITIALIZED:
             self.btn_initialize.setEnabled(not running)
-            self.btn_exact_end.setEnabled(False)
+            pending_allrun = False
+            imported = getattr(self, "_imported_case", None)
+            if imported is not None:
+                from execution_plan import case_needs_tutorial_allrun, path_is_under
+
+                working_copy = (
+                    getattr(imported, "working_copy_dir", "") or getattr(imported, "case_dir", "")
+                )
+                pending_allrun = case_needs_tutorial_allrun(working_copy)
+                resolver = getattr(self.window(), "_resolved_case_root", None)
+                case_root = resolver() if callable(resolver) else ""
+                # Only a Work-resident tutorial copy may run before Initialise.
+                # An ordinary imported model outside Work stays initialise-first.
+                if not case_root or not path_is_under(working_copy, case_root):
+                    pending_allrun = False
+            self.btn_exact_end.setEnabled(pending_allrun and not running)
             self.btn_stop.setEnabled(False)
         elif mode == ImportMode2D.IMPORTED_2D_INITIALIZING:
             self.btn_initialize.setEnabled(False)

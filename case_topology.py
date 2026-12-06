@@ -24,6 +24,7 @@ class CaseDimension(str, Enum):
 class PatchTypeRecord:
     name: str
     patch_type: str
+    collapsed: bool = False
 
 
 @dataclass
@@ -117,8 +118,32 @@ def _parse_named_type_entries(block: str) -> List[PatchTypeRecord]:
         # Skip FoamFile-like objects accidentally matched
         if name in {"FoamFile", "version", "format", "class", "object", "location"}:
             continue
-        records.append(PatchTypeRecord(name=name, patch_type=type_m.group(1)))
+        patch_type = type_m.group(1)
+        records.append(
+            PatchTypeRecord(
+                name=name,
+                patch_type=patch_type,
+                collapsed=_collapsed_empty_faces(body, patch_type),
+            )
+        )
     return records
+
+
+def _collapsed_empty_faces(body: str, patch_type: str) -> bool:
+    """True when every face of an empty patch uses fewer than three distinct vertices.
+
+    movingCone's axis patch is type empty but its faces are collapsed edges,
+    not a planar front/back pair.
+    """
+    if patch_type != "empty":
+        return False
+    faces = re.findall(r"\(([^()]*)\)", body)
+    if not faces:
+        return False
+    for face in faces:
+        if len(set(face.split())) >= 3:
+            return False
+    return True
 
 
 def parse_polymesh_boundary(case_dir: str) -> Optional[List[PatchTypeRecord]]:
@@ -175,11 +200,18 @@ def _classify_from_patches(
     # OpenFOAM may auto-create leftover defaultFaces (type empty) for unused
     # block faces. That must not override a valid wedge pair from an axisymmetric
     # tutorial mesh.
+    collapsed_empty = {
+        patch.name
+        for patch in patches
+        if patch.patch_type == "empty" and patch.collapsed
+    }
     meaningful_empty = tuple(
-        name for name in evidence.empty_patch_names if name != "defaultFaces"
+        name
+        for name in evidence.empty_patch_names
+        if name != "defaultFaces" and name not in collapsed_empty
     )
     n_empty = len(meaningful_empty)
-    n_default_empty = len(evidence.empty_patch_names) - n_empty
+    n_default_empty = sum(1 for name in evidence.empty_patch_names if name == "defaultFaces")
 
     if n_wedge and n_empty:
         evidence.conflict_detail = (
@@ -199,6 +231,12 @@ def _classify_from_patches(
                 f"Ignoring {n_default_empty} OpenFOAM defaultFaces empty patch(es) "
                 "alongside a valid wedge pair"
             )
+        if collapsed_empty:
+            notes.append(
+                "Ignoring collapsed empty patch(es) "
+                f"{sorted(collapsed_empty)} alongside a valid wedge pair"
+            )
+        if notes:
             evidence.notes = tuple(notes)
         return ClassificationResult(
             CaseDimension.AXISYMMETRIC_WEDGE,

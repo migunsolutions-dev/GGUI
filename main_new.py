@@ -35,6 +35,7 @@ from tab_log import LogTab
 from tab_3d_general import TabGeneral3D
 from tab_probes import TabProbes
 from probes_model import ProbesModel
+from execution_plan import case_needs_tutorial_allrun, path_is_under, tutorial_allrun_cores
 from solver_runner import (
     ExecutionIntent,
     ExecutionPreparationError,
@@ -1255,8 +1256,6 @@ class BlastFoamApp(QMainWindow):
                 "Radius–Height viewer.\n\n"
                 + "\n".join(state.compatibility_notes),
             )
-            self.tab_2d.set_simulation_state(SimulationState2D.DRAFT)
-            return
         self.tabs.setCurrentWidget(self.tab_2d)
         self.tab_2d.load_imported_case(state)
         self.active_case_dir_2d = payload.get("working_copy_dir")
@@ -1682,8 +1681,48 @@ class BlastFoamApp(QMainWindow):
             self.status_bar.set_status("Imported init failed", "#e74c3c")
             QMessageBox.critical(self, "Initialise Model Failed", str(exc))
 
+    def _start_tutorial_allrun_2d(self, ext, working_copy: str) -> None:
+        """Run the tutorial Allrun in a Work copy without rewriting its setup."""
+        source = getattr(ext, "source_dir", "") or ""
+        if not working_copy or not os.path.isdir(working_copy):
+            QMessageBox.critical(self, "exact END", "Working case directory missing.")
+            return
+        if os.path.normpath(working_copy) == os.path.normpath(source) and not path_is_under(
+            working_copy, self._resolved_case_root()
+        ):
+            QMessageBox.critical(
+                self, "exact END", "Refusing to run the source case in place."
+            )
+            return
+        if self.runner is not None and self.runner.isRunning():
+            QMessageBox.warning(self, "exact END", "A solver process is already running.")
+            return
+        self.tab_2d.set_import_mode(ImportMode2D.IMPORTED_2D_RUNNING)
+        self.tab_2d.set_simulation_state(SimulationState2D.RUNNING)
+        self.tab_2d.enter_live_follow_mode()
+        self.active_case_dir_2d = working_copy
+        self._start_solver(
+            working_copy,
+            cores=tutorial_allrun_cores(working_copy),
+            mode="2D",
+            intent=ExecutionIntent.FRESH_FULL_PIPELINE,
+        )
+
     def run_imported_2d_exact_end(self) -> None:
         """Direct blastFoam in the generated GGUI case (never the BF source)."""
+        ext = getattr(self.tab_2d, "_imported_case", None)
+        pending_dir = ""
+        if ext is not None:
+            pending_dir = ext.working_copy_dir or ext.case_dir or ""
+        if (
+            ext is not None
+            and ext.mode == ImportMode2D.IMPORTED_2D_UNINITIALIZED
+            and case_needs_tutorial_allrun(pending_dir)
+        ):
+            # The tutorial Allrun is the preparation. Do not require Initialise,
+            # which would generate a different GGUI mesh.
+            self._start_tutorial_allrun_2d(ext, pending_dir)
+            return
         try:
             inputs = self.tab_2d.get_case_inputs()
         except (ValueError, TypeError) as exc:
@@ -1704,10 +1743,15 @@ class BlastFoamApp(QMainWindow):
         if not wc or not os.path.isdir(wc):
             QMessageBox.critical(self, "exact END", "Working case directory missing.")
             return
-        if os.path.normpath(wc) == os.path.normpath(source):
+        if os.path.normpath(wc) == os.path.normpath(source) and not path_is_under(
+            wc, self._resolved_case_root()
+        ):
             QMessageBox.critical(
                 self, "exact END", "Refusing to run the source case in place."
             )
+            return
+        if case_needs_tutorial_allrun(wc):
+            self._start_tutorial_allrun_2d(ext, wc)
             return
         if self.runner is not None and self.runner.isRunning():
             QMessageBox.warning(self, "exact END", "A solver process is already running.")
@@ -2943,6 +2987,20 @@ class BlastFoamApp(QMainWindow):
     def run_3d_process(self):
         """Execute 3D simulation"""
         try:
+            case_dir = self.active_case_dir_3d
+            if case_needs_tutorial_allrun(case_dir):
+                if self.runner is not None and self.runner.isRunning():
+                    QMessageBox.information(self, "Info", "Simulation is already running.")
+                    return
+                # The tutorial Allrun owns mesh, fields, and the solver.
+                # Leave its controlDict end time and write settings unchanged.
+                self._start_solver(
+                    case_dir,
+                    cores=tutorial_allrun_cores(case_dir),
+                    mode="3D",
+                    intent=ExecutionIntent.FRESH_FULL_PIPELINE,
+                )
+                return
             inputs = self.tab_3d.get_case_inputs()
             
             if not self._case_run_guard("3D", inputs):
@@ -3910,6 +3968,16 @@ def main():
     try:
         window = BlastFoamApp()
         window.show()
+        driver_path = os.environ.get("GGUI_GUI_DRIVER", "").strip()
+        if driver_path:
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("ggui_gui_driver", driver_path)
+            if spec is None or spec.loader is None:
+                raise RuntimeError(f"Cannot load GGUI_GUI_DRIVER {driver_path}")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            QTimer.singleShot(0, lambda: module.run(window, app))
     except Exception:
         import traceback
         traceback.print_exc()

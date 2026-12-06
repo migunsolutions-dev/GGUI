@@ -169,6 +169,27 @@ def request_solver_write_and_stop(case_dir: str, *, preserve_write_interval: boo
         return False
 
 
+def hide_unaddressed_zero_mesh(case_dir: str) -> None:
+    """Move processor ``0/polyMesh`` aside when it has no proc addressing.
+
+    A refined mesh written at time 0 has no ``pointProcAddressing``.
+    ``reconstructPar`` then refuses the finished time because it tries to read
+    that mesh. The constant mesh and later ``reconstructParMesh`` output stay.
+    """
+    if not case_dir or not os.path.isdir(case_dir):
+        return
+    for proc in glob.glob(os.path.join(case_dir, "processor[0-9]*")):
+        mesh = os.path.join(proc, "0", "polyMesh")
+        if not os.path.isdir(mesh):
+            continue
+        if os.path.isfile(os.path.join(mesh, "pointProcAddressing")):
+            continue
+        dest = os.path.join(proc, "0", "polyMesh.unaddressed")
+        if os.path.exists(dest):
+            continue
+        os.rename(mesh, dest)
+
+
 def latest_written_processor_time(case_dir: str) -> Optional[Tuple[float, str]]:
     """Newest processor0 time directory that looks like a completed field write.
 
@@ -519,6 +540,12 @@ class SolverRunner(QThread):
         """
         if self.cores <= 1:
             return
+        # A live reconstructParMesh rewrites processor meshes while blastFoam is
+        # still refining them. The finished reconstruct then sees processors
+        # whose polyMesh no longer matches. AMR cases are reconstructed once,
+        # after the solver has exited.
+        if self._uses_adaptive_mesh():
+            return
         if self._reconstruct_proc is not None and self._reconstruct_proc.poll() is None:
             return
         written = latest_written_processor_time(self.win_case_dir)
@@ -612,11 +639,31 @@ class SolverRunner(QThread):
         pinned = time_name.strip()
         if adaptive and pinned:
             selector = f"-time {pinned}"
-        else:
-            selector = "-latestTime" if latest or adaptive else "-newTimes"
+            # reconstructPar refuses the merge when ranks refined differently:
+            # their readUpdate states no longer match. Give every rank the
+            # already-addressed end mesh as its base mesh so the update is
+            # the same on each processor, then copy the fields onto the mesh
+            # reconstructParMesh just wrote.
+            align = (
+                "for p in processor[0-9]*; do "
+                # wsl.exe expands a bare $ before bash runs the loop.
+                "rm -rf \"\\$p/constant/polyMesh\" && "
+                f"cp -a \"\\$p/{pinned}/polyMesh\" \"\\$p/constant/polyMesh\" || exit 1; "
+                "done"
+            )
+            fields = (
+                f"{align} && reconstructPar {selector} -noZero > {log_name} 2>&1"
+            )
+            return (
+                f"reconstructParMesh {selector} > log.reconstructParMesh 2>&1 && {fields}"
+            )
+        selector = "-latestTime" if latest or adaptive else "-newTimes"
         fields = f"reconstructPar {selector} > {log_name} 2>&1"
         if not adaptive:
             return fields
+        # Time 0 holds the initial fields. Its refined mesh has no addressing,
+        # so the field reconstruct must not select that directory.
+        fields = f"reconstructPar {selector} -noZero > {log_name} 2>&1"
         return f"reconstructParMesh {selector} > log.reconstructParMesh 2>&1 && {fields}"
 
     def _final_reconstruct_latest(
@@ -634,8 +681,18 @@ class SolverRunner(QThread):
                 "and was stopped after timeout. Check log.reconstructPar / debug_summary.txt."
             )
             return 1
+        # Pin AMR reconstruction to the written processor time. A bare -latestTime
+        # can select the initial time directory, which has a mesh and no addressing.
+        time_name = ""
+        if self._uses_adaptive_mesh():
+            hide_unaddressed_zero_mesh(self.win_case_dir)
+            written = latest_written_processor_time(self.win_case_dir)
+            if written is not None:
+                time_name = written[1]
         command = self._reconstruct_command(
-            latest=not all_new_times, log_name="log.reconstructFinal"
+            latest=not all_new_times,
+            log_name="log.reconstructFinal",
+            time_name=time_name,
         )
         label = "reconstructParMesh + reconstructPar" if self._uses_adaptive_mesh() else (
             "reconstructPar -newTimes" if all_new_times else "reconstructPar -latestTime"
@@ -992,12 +1049,14 @@ class SolverRunner(QThread):
         if solver_run_succeeded(
             self.win_case_dir, rc, user_stopped=False
         ):
-            needs_final_reconstruct = (
-                self.cores > 1
-                and (
-                    self.intent != ExecutionIntent.FRESH_FULL_PIPELINE
-                    or self.result_storage_policy.needs_serial_results
-                )
+            has_processors = any(
+                os.path.isdir(path)
+                for path in glob.glob(os.path.join(self.win_case_dir, "processor[0-9]*"))
+            )
+            needs_final_reconstruct = self.cores > 1 and (
+                self.intent != ExecutionIntent.FRESH_FULL_PIPELINE
+                or has_processors
+                or self.result_storage_policy.needs_serial_results
             )
             if needs_final_reconstruct:
                 if self.result_storage_policy.vtk_fields:

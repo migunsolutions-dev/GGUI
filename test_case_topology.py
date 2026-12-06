@@ -275,7 +275,7 @@ class RoutingAndExternalLoadTests(unittest.TestCase):
             self.assertIsNotNone(self.win.tab_2d._imported_case)
             self.assertEqual(self.win.tab_2d.btn_initialize.text(), "Initialise Model")
             self.assertTrue(self.win.tab_2d.btn_initialize.isEnabled())
-            self.assertFalse(self.win.tab_2d.btn_exact_end.isEnabled())
+            self.assertTrue(self.win.tab_2d.btn_exact_end.isEnabled())
             self.assertFalse(hasattr(self.win.tab_2d, "txt_external_summary"))
             report = format_external_case_report_2d(self.win.tab_2d._imported_case)
             self.assertIn("Axisymmetric wedge", report)

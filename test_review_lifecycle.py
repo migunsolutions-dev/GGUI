@@ -85,6 +85,61 @@ class LifecycleGuiTests(unittest.TestCase):
             update.assert_not_called()
             self.start.assert_not_called()
 
+    def test_uninitialized_tutorial_exact_end_starts_allrun(self):
+        from types import SimpleNamespace
+        from execution_plan import ExecutionIntent
+        from external_case_workflow_2d import ImportMode2D
+        with tempfile.TemporaryDirectory() as root:
+            system = Path(root) / "system"
+            system.mkdir()
+            (system / "controlDict").write_text(
+                "application blastFoam;\nendTime 0.001;\n", encoding="utf-8"
+            )
+            (Path(root) / "Allrun").write_text("runApplication blastFoam\n", encoding="utf-8")
+            self.app.tab_2d._imported_case = SimpleNamespace(
+                mode=ImportMode2D.IMPORTED_2D_UNINITIALIZED,
+                working_copy_dir=root,
+                case_dir=root,
+                source_dir=root + "_source",
+            )
+            with patch("main_new.write_control_dict_entries") as write:
+                self.app.run_imported_2d_exact_end()
+                write.assert_not_called()
+            self.start.assert_called_once()
+            self.assertEqual(self.start.call_args.kwargs.get("mode"), "2D")
+            self.assertEqual(
+                self.start.call_args.kwargs.get("intent"),
+                ExecutionIntent.FRESH_FULL_PIPELINE,
+            )
+            self.assertEqual(self.start.call_args.args[0], root)
+
+    def test_unsolved_3d_tutorial_exact_end_starts_allrun(self):
+        from execution_plan import ExecutionIntent
+        with tempfile.TemporaryDirectory() as root:
+            system = Path(root) / "system"
+            system.mkdir()
+            (system / "controlDict").write_text(
+                "application blastFoam;\nendTime 0.0005;\n", encoding="utf-8"
+            )
+            (Path(root) / "Allrun").write_text(
+                "runParallel $(getApplication)\n", encoding="utf-8"
+            )
+            (system / "decomposeParDict").write_text(
+                "numberOfSubdomains 4;\n", encoding="utf-8"
+            )
+            self.app.active_case_dir_3d = root
+            self.app.active_case_initialized_3d = False
+            with patch.object(self.app, "_case_run_guard") as guard:
+                self.app.run_3d_process()
+                guard.assert_not_called()
+            self.start.assert_called_once()
+            self.assertEqual(self.start.call_args.args[0], root)
+            self.assertEqual(self.start.call_args.kwargs.get("cores"), 4)
+            self.assertEqual(
+                self.start.call_args.kwargs.get("intent"),
+                ExecutionIntent.FRESH_FULL_PIPELINE,
+            )
+
     def test_imported_run_blocks_stale_and_busy_before_writing(self):
         from types import SimpleNamespace
         from external_case_workflow_2d import ImportMode2D

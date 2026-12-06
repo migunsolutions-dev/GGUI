@@ -552,7 +552,8 @@ class ImportedUiTests(unittest.TestCase):
             # Buttons
             self.assertEqual(self.win.tab_2d.btn_initialize.text(), "Initialise Model")
             self.assertTrue(self.win.tab_2d.btn_initialize.isEnabled())
-            self.assertFalse(self.win.tab_2d.btn_exact_end.isEnabled())
+            # An unsolved blastFoam Allrun copy under Work can run before Initialise.
+            self.assertTrue(self.win.tab_2d.btn_exact_end.isEnabled())
             self.assertFalse(self.win.tab_2d.btn_stop.isEnabled())
             self.assertIn("ready to initialise", self.win.tab_2d.lbl_state.text().lower())
 

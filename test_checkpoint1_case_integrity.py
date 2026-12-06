@@ -257,6 +257,22 @@ class TopologyClassifierCallerTests(unittest.TestCase):
             result = classify_case_topology(str(source))
             self.assertEqual(result.classification, CaseDimension.AMBIGUOUS_OR_INVALID)
 
+    def test_collapsed_axis_empty_keeps_the_wedge_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "system").mkdir()
+            (root / "system" / "blockMeshDict").write_text(
+                "FoamFile { version 2.0; format ascii; class dictionary; object blockMeshDict; }\n"
+                "boundary\n(\n"
+                "axis { type empty; faces ((0 1 1 0) (2 3 3 2)); }\n"
+                "back { type wedge; faces ((0 4 5 1)); }\n"
+                "front { type wedge; faces ((0 1 13 12)); }\n"
+                ");\n",
+                encoding="utf-8",
+            )
+            result = classify_case_topology(str(root))
+            self.assertEqual(result.classification, CaseDimension.AXISYMMETRIC_WEDGE)
+
     def test_mixed_wedge_and_empty(self):
         with tempfile.TemporaryDirectory() as td:
             source = _make_unmeshed_source(Path(td) / "src")

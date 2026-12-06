@@ -255,6 +255,28 @@ def prepare_imported_copy_and_inspect(
         before = inventory_case(source, cancel_token=cancel_token)
         _check_cancel(cancel_token)
 
+        from execution_plan import path_is_under
+
+        if path_is_under(source, os.path.normpath(ctx.case_root)):
+            progress("Using Work copy in place")
+            state = inspect_imported_axisymmetric_case(
+                source,
+                source_dir=source,
+                working_copy_dir=source,
+                mode=ImportMode2D.IMPORTED_2D_UNINITIALIZED,
+            )
+            return PreparationResult(
+                ok=True,
+                payload={
+                    "kind": "import_copy",
+                    "source_dir": source,
+                    "working_copy_dir": source,
+                    "copy_method": "in_place_work_copy",
+                    "state": state,
+                    "source_inventory": before,
+                },
+            )
+
         progress("Creating working copy")
         paths = create_automatic_working_copy(
             source,

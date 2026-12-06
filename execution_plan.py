@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional
@@ -32,6 +33,73 @@ class ExecutionPlan:
 
 
 FINAL_RECONSTRUCT_CMD = "reconstructPar -latestTime > log.reconstructFinal 2>&1"
+_APPLICATION_RE = re.compile(r"(?m)^\s*application\s+(\S+)\s*;")
+_SUBDOMAINS_RE = re.compile(r"(?m)^\s*numberOfSubdomains\s+(\d+)\s*;")
+
+
+def path_is_under(child: str, parent: str) -> bool:
+    """True when ``child`` is a directory inside ``parent``, not ``parent`` itself."""
+    if not child or not parent:
+        return False
+    child_n = os.path.normcase(os.path.normpath(child))
+    parent_n = os.path.normcase(os.path.normpath(parent))
+    if child_n == parent_n:
+        return False
+    try:
+        return os.path.commonpath([child_n, parent_n]) == parent_n
+    except ValueError:
+        return False
+
+
+def case_needs_tutorial_allrun(case_dir: str) -> bool:
+    """An unsolved blastFoam tutorial whose Allrun is the preparation and the run.
+
+    Generated GGUI cases that already have a saved time are left on the
+    resume/solver path. A different solver application is not rewritten.
+    """
+    if not case_dir:
+        return False
+    if not os.path.isfile(os.path.join(case_dir, "Allrun")):
+        return False
+    control = os.path.join(case_dir, "system", "controlDict")
+    if not os.path.isfile(control):
+        return False
+    try:
+        with open(control, encoding="utf-8", errors="ignore") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    match = _APPLICATION_RE.search(text)
+    if match is None or match.group(1) != "blastFoam":
+        return False
+    if _numeric_time_dirs(case_dir):
+        return False
+    for processor in glob.glob(os.path.join(case_dir, "processor[0-9]*")):
+        if os.path.isdir(processor) and _numeric_time_dirs(processor):
+            return False
+    return True
+
+
+def tutorial_allrun_cores(case_dir: str) -> int:
+    """Core count Allrun will actually use, so a parallel tutorial can be reconstructed."""
+    allrun_path = os.path.join(case_dir, "Allrun")
+    try:
+        with open(allrun_path, encoding="utf-8", errors="ignore") as handle:
+            script = handle.read()
+    except OSError:
+        return 1
+    if "runParallel" not in script and "-parallel" not in script:
+        return 1
+    decompose = os.path.join(case_dir, "system", "decomposeParDict")
+    try:
+        with open(decompose, encoding="utf-8", errors="ignore") as handle:
+            text = handle.read()
+    except OSError:
+        return 1
+    match = _SUBDOMAINS_RE.search(text)
+    if match is None:
+        return 1
+    return max(1, int(match.group(1)))
 
 
 def _numeric_time_dirs(path: str) -> List[float]:
