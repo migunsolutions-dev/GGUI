@@ -1790,9 +1790,11 @@ class BlastFoamApp(QMainWindow):
             return
 
         # Collect only supported editable GUI values and write to working copy.
+        from models_2d import written_end_time_s
+
         inputs = self.tab_2d.get_case_inputs()
         gui_vals = {
-            "end_time_s": inputs.end_time_s,
+            "end_time_s": written_end_time_s(inputs.stop_mode, inputs.end_time_s),
             "delta_t": inputs.delta_t,
             "max_co": inputs.max_co,
             "write_control_type": inputs.write_control_type,
@@ -2559,9 +2561,11 @@ class BlastFoamApp(QMainWindow):
                 if inputs.write_control_type == "adjustableRunTime"
                 else inputs.write_interval_steps
             )
+            from models_2d import written_end_time_s
+
             self._update_control_dict_end_time(
                 self.active_case_dir_2d,
-                inputs.end_time_s,
+                written_end_time_s(inputs.stop_mode, inputs.end_time_s),
                 write_param,
                 inputs.write_control_type,
             )

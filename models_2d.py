@@ -81,7 +81,8 @@ class CaseInputs2D:
 
     # Logical physical boundaries. Wedge faces and the axis are never user editable.
     outer_boundary: str = "Open"
-    # terminate: stop when the wave reaches the outer radius. end_time: run until End Time.
+    # terminate: stop only when the wave reaches the outer radius.
+    # end_time: run until End Time.
     stop_mode: str = "end_time"
     top_boundary: str = "Open"
     bottom_boundary: str = "Reflecting slip wall"
@@ -147,3 +148,15 @@ class CaseInputs2D:
 
     # Explicit undefined imported required keys (never treated as widget defaults).
     undefined_keys: Tuple[str, ...] = ()
+
+
+# OpenFOAM stops at endTime. Outer-radius stop must not use the user's End Time,
+# so the written value sits far beyond any blast duration.
+OUTER_RADIUS_STOP_END_TIME_S = 1.0e15
+
+
+def written_end_time_s(stop_mode: str, end_time_s: float) -> float:
+    """End time written into controlDict. Outer-radius stop ignores the user's value."""
+    if str(stop_mode or "end_time") == "terminate":
+        return OUTER_RADIUS_STOP_END_TIME_S
+    return float(end_time_s)

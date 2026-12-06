@@ -217,8 +217,9 @@ class Generator2DTests(unittest.TestCase):
 
     def test_end_time_mode_has_no_outer_radius_watchdog(self):
         with tempfile.TemporaryDirectory() as td:
-            _inputs, case = self._generate(td, "endtime")
+            inputs, case = self._generate(td, "endtime")
             control = _read(case, os.path.join("system", "controlDict"))
+            self.assertIn(f"endTime {inputs.end_time_s:.12g};", control)
             self.assertNotIn("watchdog2d", control)
             self.assertFalse(os.path.isfile(os.path.join(case, "ggui_2d_wave_stop.json")))
             self.assertFalse(os.path.isfile(os.path.join(case, "ggui_1d_run_completion.json")))
@@ -230,6 +231,8 @@ class Generator2DTests(unittest.TestCase):
             inputs, case = self._generate(td, "stop", stop_mode="terminate")
             control = _read(case, os.path.join("system", "controlDict"))
             self.assertIn("watchdog2d", control)
+            self.assertIn("endTime 1e+15;", control)
+            self.assertNotIn(f"endTime {inputs.end_time_s:.12g};", control)
             record = read_2d_wave_stop(case)
             self.assertIsNotNone(record)
             self.assertEqual(record.mode, "terminate")

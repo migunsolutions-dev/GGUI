@@ -22,7 +22,7 @@ from bm3_reactant_energy import reactant_esref
 import jwl_activation_energy as jwl_act
 from material_catalog import jwl_parameters
 from material_validation import validate_required_values
-from models_2d import CaseInputs2D, HOB_SOURCE_USER_TARGET
+from models_2d import CaseInputs2D, HOB_SOURCE_USER_TARGET, written_end_time_s
 from output_options import REMAP_2D_FILENAME, extra_function_objects
 from path_utils import win_to_wsl_path
 from remap_fields_2d import charge_center_xyz, remap_region_metadata
@@ -746,12 +746,16 @@ snGradSchemes { default corrected; }
             if bool(getattr(inputs, "keep_openfoam_time_folders", False))
             else 0
         )
+        written_end = written_end_time_s(
+            str(getattr(inputs, "stop_mode", "end_time") or "end_time"),
+            float(inputs.end_time_s),
+        )
         control = self._foam_header("controlDict", "dictionary", "system") + f"""
 application blastFoam;
 startFrom startTime;
 startTime 0;
 stopAt endTime;
-endTime {inputs.end_time_s:.12g};
+endTime {written_end:.12g};
 deltaT {inputs.delta_t:.12g};
 adjustTimeStep {'yes' if inputs.adjust_time_step else 'no'};
 maxCo {inputs.max_co:.12g};

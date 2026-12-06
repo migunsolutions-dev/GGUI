@@ -34,10 +34,16 @@ class Tab2DWorkflowTests(unittest.TestCase):
         self.assertTrue(self.tab.radio_stop_end.isChecked())
         self.assertFalse(self.tab.radio_stop_radius.isChecked())
         self.assertEqual(self.tab.get_case_inputs().stop_mode, "end_time")
+        self.assertTrue(self.tab.spin_end_time.isEnabled())
+        stored = self.tab.spin_end_time.value()
         self.tab.radio_stop_radius.setChecked(True)
         self.assertEqual(self.tab.get_case_inputs().stop_mode, "terminate")
+        self.assertFalse(self.tab.spin_end_time.isEnabled())
+        self.assertEqual(self.tab.spin_end_time.value(), stored)
         self.tab.set_case_inputs({"stop_mode": "end_time"})
         self.assertTrue(self.tab.radio_stop_end.isChecked())
+        self.assertTrue(self.tab.spin_end_time.isEnabled())
+        self.assertEqual(self.tab.spin_end_time.value(), stored)
         self.assertEqual(self.tab.get_case_inputs().stop_mode, "end_time")
 
     def test_direct_remap_gating(self):

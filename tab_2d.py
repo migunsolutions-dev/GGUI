@@ -1090,17 +1090,19 @@ class Tab2D(QWidget):
         self.radio_stop_end = QRadioButton("Run to End Time")
         self.radio_stop_radius = QRadioButton(
             "Terminate at outer radius: stop when the wave reaches the domain edge "
-            "farthest from the axis; End Time is the upper bound"
+            "farthest from the axis"
         )
         self.radio_stop_end.setChecked(True)
         self.radio_stop_end.setToolTip("Run until End Time or a manual stop.")
         self.radio_stop_radius.setToolTip(
-            "Stop when the wave reaches the outer radius. End Time is the upper bound."
+            "Stop only when the wave reaches the outer radius. End Time is not used."
         )
         self._stop_mode_group = QButtonGroup(group)
         self._stop_mode_group.setExclusive(True)
         self._stop_mode_group.addButton(self.radio_stop_end)
         self._stop_mode_group.addButton(self.radio_stop_radius)
+        self.radio_stop_end.toggled.connect(self._sync_end_time_availability)
+        self.radio_stop_radius.toggled.connect(self._sync_end_time_availability)
         form.addRow("Axis:", self.lbl_axis)
         form.addRow("Outer Radius:", self.cmb_outer)
         form.addRow("Top:", self.cmb_top)
@@ -1476,14 +1478,12 @@ class Tab2D(QWidget):
         time_layout = QHBoxLayout(time_row)
         time_layout.setContentsMargins(0, 0, 0, 0)
         time_layout.setSpacing(12)
-        time_layout.addWidget(
-            self._solver_field(
-                "End Time:",
-                self._with_unit(self.spin_end_time, "s", stretch=False),
-                stretch=False,
-            ),
-            0,
+        self._end_time_field = self._solver_field(
+            "End Time:",
+            self._with_unit(self.spin_end_time, "s", stretch=False),
+            stretch=False,
         )
+        time_layout.addWidget(self._end_time_field, 0)
         time_layout.addWidget(
             self._solver_field(
                 "Initial time step:",
@@ -1564,6 +1564,7 @@ class Tab2D(QWidget):
         self.grp_sim = group
         layout.addWidget(group)
         layout.addWidget(self._build_solver_controls())
+        self._sync_end_time_availability()
         layout.addWidget(self._build_view_display_controls())
         layout.addStretch()
         self._equalize_execution_group_heights()
@@ -1760,6 +1761,19 @@ class Tab2D(QWidget):
             self.cmb_method.setCurrentIndex(index)
             self.cmb_method.blockSignals(False)
 
+    def _sync_end_time_availability(self, *_args) -> None:
+        """Outer-radius stop does not use End Time, so that field cannot be edited."""
+        field = getattr(self, "_end_time_field", None)
+        if field is None:
+            return
+        use_end_time = self.radio_stop_end.isChecked()
+        field.setEnabled(use_end_time)
+        self.spin_end_time.setToolTip(
+            ""
+            if use_end_time
+            else "End Time is unused while Terminate at outer radius is selected."
+        )
+
     def _apply_enablement(self, *_args) -> None:
         self._sync_method_combo()
         direct = self.cmb_source.currentText() == DIRECT_SOURCE
@@ -1819,6 +1833,7 @@ class Tab2D(QWidget):
         self.spin_seed_max.setEnabled(self.cmb_seed_mode.currentText() == SEED_MODE_AUTO)
         self.txt_source_time.setEnabled(self.cmb_source_time_mode.currentText() == "specific")
         self._sync_write_interval_display()
+        self._sync_end_time_availability()
         self.spin_begin_unrefine.setEnabled(self.chk_begin_unrefine.isChecked())
         self.spin_balance_interval.setEnabled(self.chk_balancing.isChecked())
         self.lbl_mesh_definition.setText(
@@ -2679,6 +2694,7 @@ class Tab2D(QWidget):
                 terminate = str(values.get("stop_mode") or "") == RUN_MODE_TERMINATE
                 self.radio_stop_radius.setChecked(terminate)
                 self.radio_stop_end.setChecked(not terminate)
+                self._sync_end_time_availability()
             if "mirrored_view" in values:
                 self.cmb_view_mode.setCurrentText(
                     "Mirrored View" if values.get("mirrored_view", True)
