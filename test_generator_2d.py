@@ -236,12 +236,56 @@ class Generator2DTests(unittest.TestCase):
             record = read_2d_wave_stop(case)
             self.assertIsNotNone(record)
             self.assertEqual(record.mode, "terminate")
-            probe_r = 1.5 - 0.025
-            probe_z = 0.5
+            from generators.generator_2d import terminate_probe_point, wedge_outer_face_x
+
+            probe_r, probe_z, _phi = terminate_probe_point(
+                inputs.radius, inputs.height, inputs.cell_size, inputs.height_of_burst
+            )
+            self.assertLess(probe_r, wedge_outer_face_x(inputs.radius))
             self.assertIn(f"({probe_r:.12g} {probe_z:.12g} 0)", control)
             self.assertAlmostEqual(record.requested_stop_radius_m, (probe_r**2 + probe_z**2) ** 0.5)
             self.assertFalse(os.path.isfile(os.path.join(case, "ggui_1d_run_completion.json")))
             self.assertGreater(inputs.radius, probe_r)
+
+    def test_fine_cell_watchdog_stays_inside_the_outer_face(self):
+        from generators.generator_2d import wedge_outer_face_x
+
+        with tempfile.TemporaryDirectory() as td:
+            inputs, case = self._generate(
+                td, "fine_stop", stop_mode="terminate", radius=1.5, cell_size=0.01
+            )
+            control = _read(case, os.path.join("system", "controlDict"))
+            outer_x = wedge_outer_face_x(inputs.radius)
+            # Nominal R - half a 1 cm cell is past the flat outer face.
+            self.assertGreater(1.5 - 0.005, outer_x)
+            self.assertIn("watchdog2d", control)
+            start = control.index("watchdog2d")
+            snippet = control[start:]
+            location = snippet.split("probeLocations", 1)[1]
+            x_text = location.split("(", 2)[2].split()[0]
+            self.assertLess(float(x_text), outer_x)
+
+    def test_terminate_watchdog_is_a_radial_rake(self):
+        from generators.generator_2d import terminate_probe_rake, wedge_outer_face_x
+
+        points = terminate_probe_rake(1.5, 1.5, 0.01, 0.5)
+        self.assertGreaterEqual(len(points), 7)
+        self.assertLessEqual(len(points), 9)
+        outer_x = wedge_outer_face_x(1.5)
+        ys = [point[1] for point in points]
+        self.assertAlmostEqual(min(ys), 0.005)
+        self.assertAlmostEqual(max(ys), 1.5 - 0.005)
+        self.assertTrue(any(abs(y - 0.5) < 1e-8 for y in ys))
+        self.assertNotIn(0.0, ys)
+        self.assertNotIn(1.5, ys)
+        self.assertTrue(all(point[0] < outer_x and point[2] == 0.0 for point in points))
+        with tempfile.TemporaryDirectory() as td:
+            _inputs, case = self._generate(
+                td, "rake", stop_mode="terminate", radius=1.5, height=1.5, cell_size=0.01
+            )
+            control = _read(case, os.path.join("system", "controlDict"))
+            self.assertIn(f"({points[0][0]:.12g} {points[0][1]:.12g} 0)", control)
+            self.assertIn(f"({points[-1][0]:.12g} {points[-1][1]:.12g} 0)", control)
 
     def test_probe_maps_radius_height_to_wedge_centre_plane(self):
         with tempfile.TemporaryDirectory() as td:

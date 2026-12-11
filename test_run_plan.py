@@ -334,6 +334,34 @@ class ReuseAndHistory(unittest.TestCase):
             peak = gauge_metric(plan, row, 0, METRIC_PEAK)
             self.assertEqual(peak["value"], 250000.0 - 101325.0)
 
+    def test_capture_uses_the_time_a_stopped_run_reached(self):
+        from completion_1d import RUN_MODE_TERMINATE, CompletionRecord, write_2d_wave_stop
+        from run_plan import reference_end_time_s
+
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "0.001"))
+            os.makedirs(os.path.join(root, "system"))
+            with open(os.path.join(root, "system", "controlDict"), "w", encoding="utf-8") as handle:
+                handle.write("endTime 1e+15;\n")
+            write_2d_wave_stop(
+                root,
+                CompletionRecord(
+                    mode=RUN_MODE_TERMINATE,
+                    final_solver_time_s=0.001339,
+                    stop_reason="user_stopped",
+                ),
+            )
+            self.assertAlmostEqual(reference_end_time_s(root, 0.01), 0.001339)
+
+    def test_capture_falls_back_when_no_run_time_exists(self):
+        from run_plan import reference_end_time_s
+
+        self.assertAlmostEqual(reference_end_time_s(None, 0.01), 0.01)
+        self.assertAlmostEqual(reference_end_time_s("", 0.01), 0.01)
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "0"))
+            self.assertAlmostEqual(reference_end_time_s(root, 0.01), 0.01)
+
 
 class DistanceAndColumns(unittest.TestCase):
     def test_displaced_source_and_distinct_horizontal_directions(self):
@@ -476,6 +504,53 @@ class RunPlanLayout(unittest.TestCase):
             "results",
         ):
             self.assertTrue(hasattr(tab, name))
+        tab.close()
+
+    def test_mesh_column_combobox_updates_the_row(self):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QComboBox
+        from tab_run_plan import TabRunPlan
+
+        tab = TabRunPlan()
+        tab.add_resolution()
+        self.app.processEvents()
+        combo = tab.table.cellWidget(0, 2)
+        self.assertIsInstance(combo, QComboBox)
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["Fixed", "AMR"])
+        self.assertEqual(combo.currentText(), "AMR")
+        self.assertFalse(tab.table.item(0, 2).flags() & Qt.ItemIsEditable)
+        self.assertTrue(tab.table.item(0, 4).flags() & Qt.ItemIsEditable)
+        combo.setCurrentText("Fixed")
+        self.app.processEvents()
+        self.assertEqual(tab.plan.rows[0].mesh_mode, MESH_FIXED)
+        self.assertFalse(tab.table.item(0, 4).flags() & Qt.ItemIsEditable)
+        combo = tab.table.cellWidget(0, 2)
+        self.assertEqual(combo.currentText(), "Fixed")
+        tab.close()
+
+    def test_editing_end_time_updates_the_plan_and_stales_rows(self):
+        from tab_run_plan import TabRunPlan
+
+        tab = TabRunPlan()
+        tab.plan = _plan()
+        row = PlanRow(
+            "a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, buffer_layers=2, refine_interval=3
+        )
+        tab.plan.rows = [row]
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, tab.plan, row)
+            write_case_identity(root, tab.plan, row)
+            row.case_dir = root
+            row.status = STATUS_COMPLETED
+            row.result_fingerprint = case_identity(root)
+            self.assertTrue(case_supports_row(root, tab.plan, row))
+            tab._refresh_base_label()
+            self.assertAlmostEqual(tab.end_time.value(), 4.0e-5)
+            tab.end_time.setValue(2.0e-4)
+            self.app.processEvents()
+            self.assertAlmostEqual(tab.plan.end_time_s, 2.0e-4)
+            self.assertAlmostEqual(apply_row_inputs(tab.plan, row)["end_time_s"], 2.0e-4)
+            self.assertEqual(row.status, STATUS_STALE)
         tab.close()
 
 

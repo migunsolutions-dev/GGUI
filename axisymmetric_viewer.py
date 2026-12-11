@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import QSizePolicy
 from openfoam_times_2d import (
     LIVE_FOLLOW_LABEL,
     TIME_ZERO_LABEL,
-    configure_openfoam_reader,
+    open_configured_foam_reader,
     display_field_path,
     display_mesh_dir,
     frame_files_ready,
@@ -43,22 +43,38 @@ def _meridional_left_up(style) -> None:
     style.OnMiddleButtonUp()
 
 
+class _MeridionalMouse:
+    """Placeholder replaced once VTK is imported."""
+
+
 def _install_meridional_mouse(plotter) -> None:
     """Pan with the left button and zoom with the wheel or right button.
 
     The image style keeps the camera in the meridional plane. Its default left
     button changes window/level, so that button is bound to pan instead.
+    Installing again on every refresh leaks interactor styles, so an existing
+    meridional style is left in place.
     """
     from vtkmodules.vtkInteractionStyle import vtkInteractorStyleImage
 
-    class _MeridionalMouse(vtkInteractorStyleImage):
-        def OnLeftButtonDown(self):  # noqa: N802 - VTK virtual name
-            _meridional_left_down(self)
+    global _MeridionalMouse
 
-        def OnLeftButtonUp(self):  # noqa: N802 - VTK virtual name
-            _meridional_left_up(self)
+    if not issubclass(_MeridionalMouse, vtkInteractorStyleImage):
+        class _MeridionalMouse(vtkInteractorStyleImage):
+            def OnLeftButtonDown(self):  # noqa: N802 - VTK virtual name
+                _meridional_left_down(self)
 
-    plotter.interactor.SetInteractorStyle(_MeridionalMouse())
+            def OnLeftButtonUp(self):  # noqa: N802 - VTK virtual name
+                _meridional_left_up(self)
+
+    interactor = plotter.interactor
+    try:
+        current = interactor.GetInteractorStyle()
+    except Exception:
+        current = None
+    if isinstance(current, _MeridionalMouse):
+        return
+    interactor.SetInteractorStyle(_MeridionalMouse())
 
 
 def _scalar_bar_kwargs(**requested):
@@ -285,6 +301,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             self._plotter.enable_parallel_projection()
         except Exception:
             pass
+        self._lock_flat_2d_view(fit=True)
         interactor = self._plotter.interactor
         try:
             interactor.setMinimumWidth(0)
@@ -308,7 +325,11 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             self._coalesce_timer.stop()
             self._refresh_pending = False
         elif active and not was_active:
-            QTimer.singleShot(0, self.request_refresh)
+            # ensure_vtk just built a plotter whose default camera is isometric.
+            # Lock after the stored preview is replayed so that replay cannot
+            # leave the camera tilted. No deferred refresh: a queued render
+            # after the tab is hidden aborts VTK on Windows.
+            self._lock_flat_2d_view(fit=True)
 
     def _assert_gui_thread(self) -> bool:
         if self._shutdown or self._plotter is None:
@@ -890,8 +911,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     except OSError:
                         return
 
-            reader = pv.POpenFOAMReader(foam_file)
-            configure_openfoam_reader(reader, os.path.dirname(foam_file))
+            reader = open_configured_foam_reader(foam_file, pv)
             self._activate_reader_time(reader, self._selected_time_value)
             data = reader.read()
             if self._shutdown:
@@ -1101,7 +1121,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                     )
                         self._probe_actors.append(actor)
 
-            self._apply_meridional_camera(force=self._first_load)
+            self._lock_flat_2d_view(fit=self._first_load)
             self._first_load = False
             if field_ok and field_actor is not None:
                 self._shown_frame_token = token
@@ -1165,6 +1185,65 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         )
         self._dynamic_actors.append(actor)
 
+    def _camera_is_flat(self) -> bool:
+        """True when the camera already looks straight along +Z."""
+        if not self._plotter:
+            return False
+        try:
+            eye, focal, _up = self._plotter.camera_position
+        except Exception:
+            return False
+        dx = abs(float(eye[0]) - float(focal[0]))
+        dy = abs(float(eye[1]) - float(focal[1]))
+        dz = abs(float(eye[2]) - float(focal[2]))
+        span = max(1.0, dz)
+        return dz > 1e-8 and dx <= 1e-4 * span and dy <= 1e-4 * span
+
+    def _lock_flat_2d_view(self, *, fit: bool = False) -> None:
+        """Keep the axisymmetric view orthographic and untilted.
+
+        Pan and zoom survive a refresh that is already flat. A tab return
+        builds a new plotter whose default camera is isometric, and that
+        camera is pulled back to view_xy.
+        """
+        if not self._plotter or self._shutdown:
+            return
+        try:
+            _install_meridional_mouse(self._plotter)
+        except Exception:
+            try:
+                self._plotter.enable_image_style()
+            except Exception:
+                pass
+        # A time-step refresh is fit=False on a camera the user already flattened.
+        # enable_parallel_projection recomputes parallel_scale from the view
+        # angle and snaps the wheel zoom back to the initial framing.
+        if fit or not self._camera_is_flat():
+            try:
+                self._plotter.enable_parallel_projection()
+            except Exception:
+                pass
+            try:
+                self._plotter.camera.parallel_projection = True
+            except Exception:
+                pass
+            # Explicit camera. view_xy/reset_camera render an empty window and
+            # abort the process once many offscreen viewers have been created.
+            self._apply_meridional_camera(force=True)
+            return
+        try:
+            camera = self._plotter.camera
+            saved_scale = camera.parallel_scale
+            eye, focal, up = self._plotter.camera_position
+            if not bool(camera.parallel_projection):
+                camera.parallel_projection = True
+                camera.parallel_scale = saved_scale
+            if tuple(float(v) for v in up) != (0.0, 1.0, 0.0):
+                self._plotter.camera_position = [tuple(eye), tuple(focal), (0.0, 1.0, 0.0)]
+                camera.parallel_scale = saved_scale
+        except Exception:
+            pass
+
     def _apply_meridional_camera(self, force: bool = True) -> None:
         if not self._plotter or self._shutdown:
             return
@@ -1179,8 +1258,15 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         elif self._mesh_bounds is not None:
             radius, height = self._frame_extents(self._mesh_bounds)
         else:
-            self._plotter.view_xy()
-            self._plotter.reset_camera()
+            self._plotter.camera_position = [
+                (0.0, 0.0, 1.0),
+                (0.0, 0.0, 0.0),
+                (0.0, 1.0, 0.0),
+            ]
+            try:
+                self._plotter.camera.parallel_projection = True
+            except Exception:
+                pass
             return
         r0 = -radius if self.mirrored_view else 0.0
         cx = 0.5 * (r0 + radius)

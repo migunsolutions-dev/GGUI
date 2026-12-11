@@ -5,6 +5,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 from dataclasses import asdict
 from typing import Dict
@@ -48,6 +49,197 @@ from completion_1d import (
 
 
 WEDGE_HALF_ANGLE_DEG = 5.0  # exact blastFoam 6.2.0 axisymmetricCharge convention
+
+
+def wedge_outer_face_x(radius: float, half_angle_deg: float = WEDGE_HALF_ANGLE_DEG) -> float:
+    """Cartesian x of the flat outer face. It is R*cos(wedge), inside the nominal radius."""
+    return max(float(radius), 0.0) * math.cos(math.radians(float(half_angle_deg)))
+
+
+def terminate_probe_point(
+    radius: float,
+    height: float,
+    cell_size: float,
+    height_of_burst: float,
+) -> tuple:
+    """Point in the last radial cell, on the wedge mid-plane, at the burst height.
+
+    A probe at ``(R - 0.5*dx, z, 0)`` is outside the mesh when ``0.5*dx`` is
+    smaller than ``R*(1-cos(wedge))``. OpenFOAM then writes GREAT and Terminate
+    never sees the wave.
+    """
+    outer_x = wedge_outer_face_x(radius)
+    cell = float(cell_size or 0.0)
+    inset = 0.5 * cell if cell > 0.0 else max(outer_x * 1e-4, 1e-6)
+    probe_x = outer_x - inset
+    if probe_x <= max(inset * 0.25, 1e-9):
+        probe_x = max(outer_x * 0.5, 1e-6)
+    y_lo, y_hi = _terminate_height_limits(height, inset)
+    probe_y = min(max(float(height_of_burst), y_lo), y_hi)
+    return probe_x, probe_y, 0.0
+
+
+def terminate_probe_rake(
+    radius: float,
+    height: float,
+    cell_size: float,
+    height_of_burst: float,
+    count: int = 8,
+) -> list:
+    """Vertical probes on the last radial cell, from near the ground to just below the top.
+
+    The ground sample catches the Mach stem. The burst height is included.
+    Nothing sits on the top boundary: Terminate stops only when the wave
+    reaches the outer radius.
+    """
+    probe_x, hob_y, probe_z = terminate_probe_point(
+        radius, height, cell_size, height_of_burst
+    )
+    cell = float(cell_size or 0.0)
+    inset = 0.5 * cell if cell > 0.0 else max(abs(probe_x) * 1e-4, 1e-6)
+    y_lo, y_hi = _terminate_height_limits(height, inset)
+    samples = max(7, min(9, int(count or 8)))
+    if y_hi <= y_lo + 1e-12:
+        heights = [y_lo]
+    else:
+        heights = [
+            y_lo + (y_hi - y_lo) * i / float(samples - 1)
+            for i in range(samples)
+        ]
+    heights.append(hob_y)
+    unique = []
+    gap = max(inset * 0.25, 1e-8)
+    for y in sorted(float(value) for value in heights):
+        if unique and abs(y - unique[-1]) <= gap:
+            continue
+        unique.append(min(max(y, y_lo), y_hi))
+    return [(probe_x, y, probe_z) for y in unique]
+
+
+def _terminate_height_limits(height: float, inset: float) -> tuple:
+    span = max(float(height), 0.0)
+    y_lo = min(max(float(inset), 0.0), span) if span > 0.0 else 0.0
+    y_hi = max(span - float(inset), y_lo)
+    return y_lo, y_hi
+
+
+def ensure_2d_terminate_probe(case_dir: str) -> bool:
+    """Rewrite a Terminate watchdog as a rake on the outer radial face.
+
+    Called before the solver starts. OpenFOAM locates probes only at startup,
+    so a single point left outside the wedge, or only at the burst height,
+    would miss the ground Mach stem.
+    """
+    from completion_1d import is_terminate_mode, read_2d_wave_stop, write_2d_wave_stop
+
+    if not case_dir:
+        return False
+    record = read_2d_wave_stop(case_dir)
+    if record is None or not is_terminate_mode(record):
+        return False
+    radius, height, cell, hob = _terminate_geometry(case_dir)
+    if radius is None:
+        return False
+    points = terminate_probe_rake(radius, height, cell, hob)
+    probe_x, probe_y, probe_z = terminate_probe_point(radius, height, cell, hob)
+    cd_path = os.path.join(case_dir, "system", "controlDict")
+    try:
+        with open(cd_path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return False
+    updated = _replace_watchdog_probes(text, points)
+    if updated == text:
+        return False
+    with open(cd_path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(updated)
+    record.requested_stop_radius_m = math.hypot(probe_x, probe_y)
+    record.probe_location = f"{probe_x:.12g} {probe_y:.12g} {probe_z:.12g}"
+    record.probe_radius_m = record.requested_stop_radius_m
+    record.probe_function_object = record.probe_function_object or "watchdog2d"
+    write_2d_wave_stop(case_dir, record)
+    return True
+
+
+def _terminate_geometry(case_dir: str):
+    meta_path = os.path.join(case_dir, "case_2d.json")
+    try:
+        with open(meta_path, encoding="utf-8") as handle:
+            meta = json.load(handle)
+    except (OSError, json.JSONDecodeError, TypeError):
+        meta = {}
+    domain = meta.get("domain") if isinstance(meta, dict) else None
+    if not isinstance(domain, dict):
+        domain = {}
+    try:
+        radius = float(domain.get("effective_radius"))
+    except (TypeError, ValueError):
+        radius = None
+    try:
+        height = float(domain.get("effective_height") or 0.0)
+    except (TypeError, ValueError):
+        height = 0.0
+    try:
+        cell = float(domain.get("cell_size") or 0.0)
+    except (TypeError, ValueError):
+        cell = 0.0
+    try:
+        hob = float(meta.get("height_of_burst_m") or 0.0) if isinstance(meta, dict) else 0.0
+    except (TypeError, ValueError):
+        hob = 0.0
+    if radius is None or radius <= 0.0:
+        radius = _radius_from_block_mesh(case_dir)
+    return radius, height, cell, hob
+
+
+def _radius_from_block_mesh(case_dir: str):
+    path = os.path.join(case_dir, "system", "blockMeshDict")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    numbers = []
+    for match in re.finditer(r"\(\s*([0-9eE.+\-]+)\s+[0-9eE.+\-]+\s+[0-9eE.+\-]+\s*\)", text):
+        try:
+            numbers.append(abs(float(match.group(1))))
+        except ValueError:
+            continue
+    if not numbers:
+        return None
+    outer_x = max(numbers)
+    cosine = math.cos(math.radians(WEDGE_HALF_ANGLE_DEG))
+    if cosine <= 1e-9:
+        return None
+    return outer_x / cosine
+
+
+def _replace_watchdog_probes(text: str, points: list) -> str:
+    match = re.search(
+        r"(watchdog2d\s*\{.*?probeLocations\s*)\((.*?)\)\s*;",
+        text,
+        flags=re.DOTALL,
+    )
+    if match is None or not points:
+        return text
+    existing = [
+        (float(x), float(y), float(z))
+        for x, y, z in re.findall(
+            r"\(\s*([0-9eE.+\-]+)\s+([0-9eE.+\-]+)\s+([0-9eE.+\-]+)\s*\)",
+            match.group(2),
+        )
+    ]
+    wanted = [(float(x), float(y), float(z)) for x, y, z in points]
+    if len(existing) == len(wanted) and all(
+        abs(a - b) <= 1e-8
+        for left, right in zip(existing, wanted)
+        for a, b in zip(left, right)
+    ):
+        return text
+    body = "\n".join(
+        f"            ({x:.12g} {y:.12g} {z:.12g})" for x, y, z in wanted
+    )
+    return text[: match.end(1)] + "(\n" + body + "\n        );" + text[match.end() :]
 
 
 class Generator2D(BaseGenerator):
@@ -659,14 +851,18 @@ functions
             except OSError:
                 pass
             return ""
-        radius = max(float(inputs.radius), 1e-9)
-        height = max(float(inputs.height), 0.0)
-        cell = float(inputs.cell_size or 0.0)
-        inset = 0.5 * cell if cell > 0.0 else max(radius * 1e-4, 1e-6)
-        probe_r = min(max(radius - inset, inset), max(radius - 1e-9, inset))
-        z_lo = min(max(inset, 0.0), height) if height > 0.0 else 0.0
-        z_hi = max(height - inset, z_lo)
-        probe_z = min(max(float(inputs.height_of_burst), z_lo), z_hi)
+        points = terminate_probe_rake(
+            float(inputs.radius),
+            float(inputs.height),
+            float(inputs.cell_size or 0.0),
+            float(inputs.height_of_burst),
+        )
+        probe_r, probe_z, _probe_phi = terminate_probe_point(
+            float(inputs.radius),
+            float(inputs.height),
+            float(inputs.cell_size or 0.0),
+            float(inputs.height_of_burst),
+        )
         requested = math.hypot(probe_r, probe_z)
         write_2d_wave_stop(
             case_dir,
@@ -676,6 +872,9 @@ functions
                 p_atm=float(inputs.p_atm),
                 end_time_s=float(inputs.end_time_s),
             ),
+        )
+        locations = "\n".join(
+            f"            ({x:.12g} {y:.12g} {z:.12g})" for x, y, z in points
         )
         return f"""
     watchdog2d
@@ -687,7 +886,7 @@ functions
         writeInterval 1;
         probeLocations
         (
-            ({probe_r:.12g} {probe_z:.12g} 0)
+{locations}
         );
     }}
 """

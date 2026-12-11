@@ -387,6 +387,34 @@ def arrival_time_from_history(
     return None
 
 
+def earliest_overpressure_arrival(
+    times: Sequence[float],
+    columns: Sequence[Sequence[float]],
+    *,
+    p_atm: float,
+    threshold_pa: float = ARRIVAL_OVERPRESSURE_PA,
+) -> Optional[Tuple[float, int]]:
+    """Earliest sample at which any probe column crosses the overpressure threshold."""
+    best_t = None
+    best_i = None
+    for index in range(len(columns)):
+        series_t, series_p = series_for_index(times, columns, index)
+        arrived = arrival_time_from_history(
+            series_t,
+            series_p,
+            p_atm=p_atm,
+            threshold_pa=threshold_pa,
+        )
+        if arrived is None:
+            continue
+        if best_t is None or float(arrived) < float(best_t):
+            best_t = float(arrived)
+            best_i = index
+    if best_t is None or best_i is None:
+        return None
+    return best_t, best_i
+
+
 def overpressure_arrived(
     pressure: float,
     *,
@@ -499,7 +527,31 @@ def detect_arrival_in_case(
     path = latest_probe_field_file(case_dir, fo, "p")
     if not path:
         return updated
-    _locs, times, cols = parse_probe_history(path)
+    locations, times, cols = parse_probe_history(path)
+    if fo == "watchdog2d" and not updated.remap_for_2d:
+        found = earliest_overpressure_arrival(
+            times,
+            cols,
+            p_atm=updated.p_atm,
+            threshold_pa=updated.threshold_overpressure_pa,
+        )
+        if found is not None:
+            arrived_at, hit = found
+            updated.probe_index = hit
+            if 0 <= hit < len(locations):
+                updated.probe_location = str(locations[hit])
+                xyz = xyz_from_location(str(locations[hit]))
+                if xyz is not None:
+                    updated.probe_radius_m = radial_distance(*xyz)
+            updated.wave_radius_reached = True
+            if (
+                not is_finite_number(updated.detected_arrival_time_s)
+                or float(arrived_at) < float(updated.detected_arrival_time_s)
+            ):
+                updated.detected_arrival_time_s = float(arrived_at)
+        elif already:
+            updated.wave_radius_reached = True
+        return updated
     _t, pressures = series_for_index(times, cols, index)
     if updated.remap_for_2d:
         from remap_handoff_1d import primary_shock_arrival_time

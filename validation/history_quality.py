@@ -164,26 +164,29 @@ def assess_history(
 
     unknown = reached is None
     invalid = (not started) or (not probe_complete)
+    # A finished positive phase is measured data. Interrupt / early stop must
+    # not blank peak, impulse, arrival, or the error percentage.
     comparable = bool(
         started
         and completed
-        and reached is True
         and probe_complete
-        and not truncated
         and not unknown
     )
     if not probe_complete:
         reason = "Probe data is not complete enough; UFC/KB comparison is N/A."
         status = STATUS_INVALID
-    elif reached is False:
-        reason = "Run did not reach configured endTime; UFC/KB comparison is N/A."
-        status = STATUS_TRUNCATED
     elif not completed:
         reason = "Positive phase is incomplete; UFC/KB comparison is N/A."
         status = STATUS_TRUNCATED
     elif unknown:
         reason = "Run completion is unknown; UFC/KB comparison is N/A."
         status = STATUS_UNKNOWN
+    elif reached is False:
+        reason = (
+            "Run stopped before the configured endTime. "
+            "Peak, impulse, arrival, and error use the gauge data written so far."
+        )
+        status = STATUS_OK
     elif not comparable:
         reason = "History is not valid for a UFC/KB comparison."
         status = STATUS_INVALID

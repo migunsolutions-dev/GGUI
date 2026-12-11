@@ -169,6 +169,60 @@ def prefer_decomposed_reader(case_dir: str) -> bool:
     return newest_proc > newest_root and not _same_time(newest_proc, newest_root)
 
 
+def _expose_decomposed_constant(case_dir: str, view_root: str) -> None:
+    """Give VTK a case-root ``constant/`` before it scans the temp view.
+
+    ``vtkPOpenFOAMReader`` opens ``constant/`` during ``UpdateInformation``
+    even when the case type is decomposed. A missing directory is logged as
+    ``Cannot open directory: .../constant/``.
+    """
+    dest = os.path.join(view_root, "constant")
+    candidates = [os.path.join(case_dir, "constant")]
+    candidates.extend(
+        os.path.join(proc_root, "constant") for proc_root in decomposed_time_roots(case_dir)
+    )
+    with_mesh = [path for path in candidates if os.path.isdir(os.path.join(path, "polyMesh"))]
+    fallback = [path for path in candidates if os.path.isdir(path)]
+    for source in with_mesh + fallback:
+        _materialize_directory(source, dest)
+        return
+    os.makedirs(dest, exist_ok=True)
+
+
+def open_configured_foam_reader(foam_file: str, pv_module=None):
+    """Open a PyVista reader with case type set before the first directory scan.
+
+    A test double passed as ``pv_module`` is called normally so existing viewer
+    tests can still skip VTK.
+    """
+    if pv_module is None:
+        import pyvista as pv_module
+    reader_cls = pv_module.POpenFOAMReader
+    case_dir = os.path.dirname(os.path.abspath(foam_file))
+    if not isinstance(reader_cls, type):
+        return reader_cls(foam_file)
+    decomposed = prefer_decomposed_reader(case_dir)
+    try:
+        reader = reader_cls.__new__(reader_cls)
+        reader._reader = reader_cls._class_reader()
+        reader._filename = None
+        reader._progress_bar = False
+        reader._progress_msg = None
+        reader._BaseReader__directory = None
+        vtk_reader = reader.reader
+        decomposed_id = getattr(vtk_reader, "DECOMPOSED_CASE", 0)
+        reconstructed_id = getattr(vtk_reader, "RECONSTRUCTED_CASE", 1)
+        vtk_reader.SetCaseType(decomposed_id if decomposed else reconstructed_id)
+        reader._set_defaults()
+        reader.path = str(foam_file)
+        reader._set_defaults_post()
+        return reader
+    except Exception:
+        reader = reader_cls(foam_file)
+        configure_openfoam_reader(reader, case_dir)
+        return reader
+
+
 def configure_openfoam_reader(reader, case_dir: str) -> None:
     """Point a VTK/PyVista OpenFOAM reader at decomposed or reconstructed data.
 
@@ -348,6 +402,7 @@ def _make_decomposed_time_view(case_dir: str, time_label: str) -> str:
         system = os.path.join(case_dir, "system")
         if os.path.isdir(system):
             _materialize_directory(system, os.path.join(root, "system"))
+        _expose_decomposed_constant(case_dir, root)
         copied = False
         for proc_root in decomposed_time_roots(case_dir):
             name = os.path.basename(proc_root)

@@ -240,6 +240,69 @@ class ViewerTimeSelectionTests(unittest.TestCase):
     def tearDown(self):
         self.viewer.shutdown_viewer()
 
+    def test_next_time_step_refresh_keeps_user_zoom(self):
+        """A later time step must not refit a flat camera the user has zoomed."""
+        from types import SimpleNamespace
+
+        eye = (1.25, 3.5, 12.0)
+        focal = (1.25, 3.5, 0.0)
+        zoomed = 1.75
+
+        class _Camera:
+            def __init__(self):
+                self._parallel_projection = True
+                self.parallel_scale = zoomed
+
+            @property
+            def parallel_projection(self):
+                return self._parallel_projection
+
+            @parallel_projection.setter
+            def parallel_projection(self, value):
+                self._parallel_projection = bool(value)
+                self.parallel_scale = 8.0
+
+        class _Plotter:
+            def __init__(self):
+                self.camera = _Camera()
+                self._camera_position = [eye, focal, (0.0, 1.0, 0.0)]
+                self.interactor = SimpleNamespace(
+                    GetInteractorStyle=lambda: None,
+                    SetInteractorStyle=lambda _style: None,
+                )
+
+            @property
+            def camera_position(self):
+                return self._camera_position
+
+            @camera_position.setter
+            def camera_position(self, value):
+                self._camera_position = [tuple(value[0]), tuple(value[1]), tuple(value[2])]
+                self.camera.parallel_scale = 8.0
+
+            def enable_parallel_projection(self):
+                self.camera.parallel_scale = 8.0
+
+            def enable_image_style(self):
+                pass
+
+        plotter = _Plotter()
+        original = self.viewer._plotter
+        self.viewer._plotter = plotter
+        self.viewer._shutdown = False
+        self.viewer._first_load = False
+        self.viewer._selected_time_label = "1e-07"
+        self.viewer._selected_time_value = 1e-07
+        try:
+            # Same call the live refresh makes after the first frame.
+            self.viewer._lock_flat_2d_view(fit=self.viewer._first_load)
+            got_eye, got_focal, _up = plotter.camera_position
+            self.assertEqual(plotter.camera.parallel_scale, zoomed)
+            self.assertEqual(tuple(got_eye), eye)
+            self.assertEqual(tuple(got_focal), focal)
+        finally:
+            self.viewer._plotter = original
+
     def test_replacing_a_frame_does_not_render_the_cleared_scene(self):
         calls = []
 
@@ -932,7 +995,7 @@ class ParallelViewerTimeTests(unittest.TestCase):
                 self.assertTrue((view_path / "processor1" / "0.002" / "p").is_file())
                 self.assertTrue((view_path / "processor0" / "constant" / "polyMesh" / "owner").is_file())
                 self.assertFalse((view_path / "0.002").exists())
-                self.assertFalse((view_path / "constant").exists())
+                self.assertTrue((view_path / "constant").is_dir())
                 self.assertTrue(prefer_decomposed_reader(view))
             finally:
                 remove_single_time_case_view(view)

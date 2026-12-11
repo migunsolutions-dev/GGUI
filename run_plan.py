@@ -38,6 +38,76 @@ HISTORY_METRICS = (METRIC_PRESSURE, METRIC_IMPULSE_HISTORY)
 SCALAR_METRICS = (METRIC_PEAK, METRIC_IMPULSE, METRIC_ARRIVAL)
 
 
+def achieved_solver_time_s(case_dir: Optional[str]) -> Optional[float]:
+    """Latest solver time a run actually reached.
+
+    Prefers the recorded stop time (Terminate, Interrupt, or End Time) and
+    also looks at written time directories. Time 0 alone is not a run.
+    """
+    if not case_dir or not os.path.isdir(case_dir):
+        return None
+    found: List[float] = []
+    try:
+        from completion_1d import read_2d_wave_stop, read_completion_record
+    except Exception:
+        read_2d_wave_stop = None
+        read_completion_record = None
+    for reader in (read_2d_wave_stop, read_completion_record):
+        if reader is None:
+            continue
+        try:
+            record = reader(case_dir)
+        except Exception:
+            record = None
+        value = getattr(record, "final_solver_time_s", None) if record is not None else None
+        if isinstance(value, (int, float)) and math.isfinite(float(value)) and float(value) > 0.0:
+            found.append(float(value))
+    latest = _latest_positive_time_s(case_dir)
+    if latest is not None:
+        found.append(latest)
+    if not found:
+        return None
+    return max(found)
+
+
+def reference_end_time_s(case_dir: Optional[str], configured: float) -> float:
+    """End time for a Run Plan capture: the time the reference run reached."""
+    reached = achieved_solver_time_s(case_dir)
+    if reached is None:
+        return float(configured)
+    return float(reached)
+
+
+def _latest_positive_time_s(case_dir: str) -> Optional[float]:
+    best = None
+    roots = [case_dir]
+    try:
+        for name in os.listdir(case_dir):
+            path = os.path.join(case_dir, name)
+            if name.startswith("processor") and os.path.isdir(path):
+                roots.append(path)
+    except OSError:
+        return None
+    for root in roots:
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        for name in names:
+            if name in ("constant", "system", "postProcessing") or name.startswith("processor"):
+                continue
+            path = os.path.join(root, name)
+            if not os.path.isdir(path):
+                continue
+            try:
+                value = float(name)
+            except ValueError:
+                continue
+            if math.isfinite(value) and value > 0.0 and (best is None or value > best):
+                best = value
+    return best
+
+
 @dataclass
 class PlanGauge:
     name: str
@@ -471,9 +541,16 @@ def gauge_metric(
             "reason": validity.reason,
         }
     if metric == METRIC_IMPULSE:
-        if not validity.comparable or validity.impulse_pa_s is None:
+        # Convergence still needs the configured end time. A finished positive
+        # phase on an interrupted run is comparable for Validation, but it is
+        # not a completed impulse for resolution comparison.
+        short_of_end = validity.run_reached_end_time is False
+        if not validity.comparable or validity.impulse_pa_s is None or short_of_end:
+            truncated = bool(
+                validity.truncated or short_of_end or validity.status == "truncated"
+            )
             return {
-                "state": "truncated" if validity.truncated or validity.status == "truncated" else (validity.status or "incomplete"),
+                "state": "truncated" if truncated else (validity.status or "incomplete"),
                 "value": None,
                 "series": None,
                 "reason": validity.reason or "Positive phase is incomplete",

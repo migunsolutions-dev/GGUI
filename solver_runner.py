@@ -781,11 +781,30 @@ class SolverRunner(QThread):
             return
         arrival = None
         idx = self._wave_probe_index
+        watch_all = (
+            str(record.probe_function_object or "") == "watchdog2d"
+            and not record.remap_for_2d
+        )
         for line in complete.decode("utf-8", "ignore").splitlines():
             parsed = parse_last_probe_pressures(line)
             if parsed is None:
                 continue
             sample_time, pressures, _count = parsed
+            if watch_all:
+                hit = None
+                for probe_i, pressure in enumerate(pressures):
+                    if overpressure_arrived(
+                        pressure,
+                        p_atm=record.p_atm,
+                        threshold_pa=record.threshold_overpressure_pa,
+                    ):
+                        hit = probe_i
+                        break
+                if hit is None:
+                    continue
+                idx = hit
+                arrival = sample_time
+                break
             if idx < 0 or idx >= len(pressures):
                 continue
             if record.remap_for_2d:
@@ -914,6 +933,12 @@ class SolverRunner(QThread):
             reset_completion_for_new_run(self.win_case_dir)
         else:
             reset_2d_wave_stop_for_new_run(self.win_case_dir)
+            try:
+                from generators.generator_2d import ensure_2d_terminate_probe
+
+                ensure_2d_terminate_probe(self.win_case_dir)
+            except Exception:
+                pass
         try:
             with self._process_lock:
                 if self._stop_requested or not self.keep_running:

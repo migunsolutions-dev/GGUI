@@ -2808,6 +2808,12 @@ class BlastFoamApp(QMainWindow):
         self.tab_jotter.start_monitoring(log_path)
         if mode == "2D":
             _sync_2d_decompose_subdomains(case_dir, cores)
+            try:
+                from generators.generator_2d import ensure_2d_terminate_probe
+
+                ensure_2d_terminate_probe(case_dir)
+            except Exception:
+                pass
         
         if not isolated and mode == "3D" and isinstance(self.tabs.currentWidget(), TabGeneral3D):
             self.view_timer.start(1000)
@@ -3161,7 +3167,14 @@ class BlastFoamApp(QMainWindow):
     def _run_plan_base(self, stage: str) -> dict:
         from dataclasses import asdict
 
-        from run_plan import PlanGauge
+        from run_plan import PlanGauge, reference_end_time_s
+
+        case_attr = {
+            "1D": "active_case_dir_1d",
+            "2D": "active_case_dir_2d",
+            "3D": "active_case_dir_3d",
+        }.get(stage)
+        reference_case = getattr(self, case_attr, None) if case_attr else None
 
         if stage == "1D":
             inputs = self.tab_1d.get_case_inputs()
@@ -3174,7 +3187,7 @@ class BlastFoamApp(QMainWindow):
                 "inputs": asdict(inputs),
                 "gauges": gauges,
                 "p_atm": float(inputs.p_atm),
-                "end_time_s": float(inputs.end_time_s),
+                "end_time_s": reference_end_time_s(reference_case, inputs.end_time_s),
                 "source_case": "",
                 "source_time": "",
                 "mapped": False,
@@ -3193,7 +3206,7 @@ class BlastFoamApp(QMainWindow):
                 "inputs": asdict(inputs),
                 "gauges": gauges,
                 "p_atm": float(inputs.p_atm),
-                "end_time_s": float(inputs.end_time_s),
+                "end_time_s": reference_end_time_s(reference_case, inputs.end_time_s),
                 "source_case": str(getattr(inputs, "remap_case_path", "") or "") if mapped else "",
                 "source_time": str(getattr(inputs, "remap_specific_time", "") or "") if mapped else "",
                 "mapped": mapped,
@@ -3210,7 +3223,7 @@ class BlastFoamApp(QMainWindow):
             "inputs": asdict(inputs),
             "gauges": gauges,
             "p_atm": float(inputs.p_atm),
-            "end_time_s": float(inputs.end_time_s),
+            "end_time_s": reference_end_time_s(reference_case, inputs.end_time_s),
             "source_case": inputs.mapping.case_path if mapped else "",
             "source_time": inputs.mapping.specific_time if mapped else "",
             "mapped": mapped,

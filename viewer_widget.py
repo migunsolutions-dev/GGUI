@@ -652,9 +652,8 @@ class BlastViewerWidget(QWidget):
                 return
 
         try:
-            reader = pv.POpenFOAMReader(foam_file)
-            from openfoam_times_2d import configure_openfoam_reader
-            configure_openfoam_reader(reader, self.current_case_dir)
+            from openfoam_times_2d import open_configured_foam_reader
+            reader = open_configured_foam_reader(foam_file, pv)
             if not reader.time_values:
                 return
             latest = reader.time_values[-1]

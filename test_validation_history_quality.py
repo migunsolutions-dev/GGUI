@@ -63,17 +63,20 @@ class HistoryQualityTests(unittest.TestCase):
         self.assertIsNone(impl)
         self.assertIn("incomplete", reason.lower())
 
-    def test_run_short_of_endtime_is_not_compared(self):
+    def test_run_short_of_endtime_still_reports_measured_values(self):
         times, pressure, impulse, atm = _friedlander(complete=True, t_end=0.01)
         validity = assess_history(
             times, pressure, impulse, p_atm=atm, end_time_s=0.02, reached_end=False
         )
         self.assertTrue(validity.positive_phase_completed)
-        self.assertFalse(validity.comparable)
+        self.assertTrue(validity.comparable)
+        self.assertIsNotNone(validity.arrival_time_s)
         peak, impl, reason = comparable_peak_impulse(validity)
-        self.assertIsNone(peak)
-        self.assertIsNone(impl)
-        self.assertIn("endtime", reason.lower())
+        self.assertIsNotNone(peak)
+        self.assertIsNotNone(impl)
+        self.assertEqual(reason, "")
+        self.assertIn("endtime", validity.reason.lower())
+        self.assertNotIn("n/a", validity.reason.lower())
 
     def test_openfoam_great_sentinel_is_not_compared(self):
         p_atm = 101325.0

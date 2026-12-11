@@ -316,9 +316,12 @@ class TabValidationTests(unittest.TestCase):
                 handle.write("endTime 1.0;\n")
             _end, reached = tab._case_end_state(case, t_end)
             self.assertFalse(reached)
-            blocked = tab._assess_probe_series(times, pressure, impulse, case)
-            self.assertFalse(blocked[3])
-            self.assertIn("endtime", blocked[2].lower())
+            measured = tab._assess_probe_series(times, pressure, impulse, case)
+            self.assertTrue(measured[3])
+            self.assertIsNotNone(measured[0])
+            self.assertIsNotNone(measured[1])
+            self.assertIn("endtime", measured[2].lower())
+            self.assertNotIn("n/a", measured[2].lower())
             write_completion_record(
                 case,
                 CompletionRecord(

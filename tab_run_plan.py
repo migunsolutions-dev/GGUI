@@ -142,6 +142,15 @@ class TabRunPlan(QWidget):
         self.base_label = QLabel("No base case")
         self.base_label.setWordWrap(True)
         top.addWidget(self.base_label, 1)
+        top.addWidget(QLabel("End Time (s)"))
+        self.end_time = QDoubleSpinBox()
+        self.end_time.setDecimals(8)
+        self.end_time.setRange(0.0, 1.0e6)
+        self.end_time.setSingleStep(1.0e-5)
+        self.end_time.setMaximumWidth(130)
+        self._fit_control(self.end_time)
+        self.end_time.valueChanged.connect(self._on_end_time_edited)
+        top.addWidget(self.end_time)
         use_base = QPushButton("Use current stage setup")
         use_base.clicked.connect(self.capture_base)
         top.addWidget(use_base)
@@ -342,6 +351,8 @@ class TabRunPlan(QWidget):
         self.plan.base_inputs = dict(captured.get("inputs") or {})
         self.plan.p_atm = float(captured.get("p_atm") or 101325.0)
         self.plan.end_time_s = captured.get("end_time_s")
+        if self.plan.end_time_s is not None and isinstance(self.plan.base_inputs, dict):
+            self.plan.base_inputs["end_time_s"] = float(self.plan.end_time_s)
         self.plan.source_case = str(captured.get("source_case") or "")
         self.plan.source_time = str(captured.get("source_time") or "")
         self.plan.mapped = bool(captured.get("mapped"))
@@ -365,9 +376,29 @@ class TabRunPlan(QWidget):
         if self.plan.mapped:
             mapped = f"  Source {self.plan.source_case} at {self.plan.source_time or 'latest'}"
         self.base_label.setText(
-            f"{self.plan.base_label}   end {self.plan.end_time_s} s   "
+            f"{self.plan.base_label}   "
             f"{len(self.plan.gauges)} gauges   p_atm {self.plan.p_atm:g} Pa{mapped}"
         )
+        self.end_time.blockSignals(True)
+        if self.plan.end_time_s is not None:
+            self.end_time.setValue(float(self.plan.end_time_s))
+        self.end_time.setEnabled(bool(self.plan.base_inputs))
+        self.end_time.blockSignals(False)
+
+    def _on_end_time_edited(self, value: float) -> None:
+        if self._building:
+            return
+        end = float(value)
+        current = self.plan.end_time_s
+        if current is not None and abs(end - float(current)) <= 1.0e-15:
+            return
+        self.plan.end_time_s = end
+        if isinstance(self.plan.base_inputs, dict):
+            self.plan.base_inputs["end_time_s"] = end
+        for row in self.plan.rows:
+            note_settings_edit(self.plan, row)
+        self._refresh_table()
+        self._refresh_comparison()
 
     def add_resolution(self) -> None:
         cell = 0.05
@@ -498,9 +529,7 @@ class TabRunPlan(QWidget):
             check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             self.table.setItem(index, 0, check)
             self._text(index, 1, row.name, True)
-            mesh = QTableWidgetItem("AMR" if row.mesh_mode == MESH_AMR else "Fixed")
-            mesh.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
-            self.table.setItem(index, 2, mesh)
+            self._set_mesh_combo(index, row)
             self._text(index, 3, f"{row.cell_size:.6g}", True)
             self._text(index, 4, str(row.max_level), amr_enabled and row.mesh_mode == MESH_AMR)
             self._text(index, 5, str(row.buffer_layers), amr_enabled and row.mesh_mode == MESH_AMR)
@@ -515,6 +544,33 @@ class TabRunPlan(QWidget):
         self._building = False
         self._fill_run_combos()
         self._fill_gauges()
+        self._refresh_comparison()
+
+    def _set_mesh_combo(self, index: int, row) -> None:
+        label = "AMR" if row.mesh_mode == MESH_AMR else "Fixed"
+        mesh = QTableWidgetItem(label)
+        mesh.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        self.table.setItem(index, 2, mesh)
+        combo = QComboBox()
+        combo.addItems(["Fixed", "AMR"])
+        combo.setCurrentIndex(1 if row.mesh_mode == MESH_AMR else 0)
+        combo.currentIndexChanged.connect(
+            lambda _choice, row_id=row.row_id, box=combo: self._on_mesh_combo(row_id, box.currentText())
+        )
+        self.table.setCellWidget(index, 2, combo)
+
+    def _on_mesh_combo(self, row_id: str, text: str) -> None:
+        if self._building:
+            return
+        row = self.row_by_id(row_id)
+        if row is None:
+            return
+        mode = MESH_FIXED if str(text).lower().startswith("f") else MESH_AMR
+        if row.mesh_mode == mode:
+            return
+        row.mesh_mode = mode
+        note_settings_edit(self.plan, row)
+        self._refresh_table()
         self._refresh_comparison()
 
     def _text(self, row: int, column: int, text: str, editable: bool) -> None:
@@ -538,8 +594,6 @@ class TabRunPlan(QWidget):
         try:
             if column == 1:
                 row.name = text or row.name
-            elif column == 2:
-                row.mesh_mode = MESH_FIXED if text.lower().startswith("f") else MESH_AMR
             elif column == 3:
                 row.cell_size = float(text)
             elif column == 4:
