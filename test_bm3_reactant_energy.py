@@ -1,8 +1,9 @@
-"""Production 2D JWL reactant reference energy matches validated Formulation 1."""
+"""Production JWL reactant reference energy matches validated Formulation 1."""
 from __future__ import annotations
 
 import math
 import os
+import re
 import tempfile
 import unittest
 from dataclasses import replace
@@ -20,8 +21,13 @@ from bm3_reactant_energy import (
     sound_speed_squared,
     stored_reactant_energy,
 )
+from generator_1d import Generator1D
 from generator_2d import Generator2D
+from generator_3d import Generator3D
+from models import SOURCE_MODEL_IG
 from models_2d import CaseInputs2D, MappingSource2D
+from test_generator_1d import _inputs, _rec
+from test_generator_3d import _minimal
 
 
 BENCHMARK_RHO0 = 1630.0
@@ -151,10 +157,104 @@ class Production2DJWLDictionaryTests(unittest.TestCase):
             self.assertNotIn("Esref", phase)
             self.assertNotIn("BirchMurnaghan3", phase)
 
-    def test_one_d_writer_is_not_given_this_reference(self):
-        text = open(os.path.join(os.path.dirname(__file__), "generator_1d.py"), encoding="utf-8").read()
-        self.assertNotIn("reactant_esref", text)
-        self.assertNotIn("Esref", text)
+    def test_every_dimension_writes_the_same_reactant_reference(self):
+        energy = 4.29e6
+        with tempfile.TemporaryDirectory() as td:
+            case_1d = Generator1D(os.path.join(td, "one")).generate(
+                "tnt",
+                replace(
+                    _inputs("Terminate"),
+                    material_name="TNT",
+                    rho_charge=BENCHMARK_RHO0,
+                    energy_j_per_kg=energy,
+                ),
+                _rec(),
+            )
+            case_2d = Generator2D(os.path.join(td, "two")).generate(
+                "tnt",
+                CaseInputs2D(
+                    material_name="TNT",
+                    rho_charge=BENCHMARK_RHO0,
+                    energy_j_per_kg=energy,
+                    mass_kg=1.0,
+                    cell_size=0.05,
+                ),
+            )
+            case_3d = Generator3D(os.path.join(td, "three")).generate(
+                "tnt",
+                _minimal(
+                    material_name="TNT",
+                    rho_charge=BENCHMARK_RHO0,
+                    energy_j_per_kg=energy,
+                    mass_kg=1.0,
+                ),
+            )
+            written = [
+                _reactant_esref_token(_read(case, "constant", "phaseProperties"))
+                for case in (case_1d, case_2d, case_3d)
+            ]
+        expected = reactant_esref(BENCHMARK_RHO0)
+        token = f"{expected:.12g}"
+        self.assertEqual(written, [token, token, token])
+        at_rho0 = stored_reactant_energy(
+            BENCHMARK_RHO0, BENCHMARK_T_K, expected, rho0=BENCHMARK_RHO0
+        )
+        omitted = stored_reactant_energy(
+            BENCHMARK_RHO0,
+            BENCHMARK_T_K,
+            BM3_CV_J_PER_KG_K * TSTD_SI_K,
+            rho0=BENCHMARK_RHO0,
+        )
+        self.assertAlmostEqual(at_rho0, BM3_CV_J_PER_KG_K * BENCHMARK_T_K, places=4)
+        self.assertAlmostEqual(
+            omitted - at_rho0,
+            cold_energy_j_per_kg(BENCHMARK_RHO0, BENCHMARK_RHO0),
+            places=4,
+        )
+        self.assertAlmostEqual(at_rho0 + energy, BM3_CV_J_PER_KG_K * BENCHMARK_T_K + energy)
+
+    def test_esref_follows_the_charge_density_in_one_d(self):
+        with tempfile.TemporaryDirectory() as td:
+            case = Generator1D(td).generate(
+                "dense",
+                replace(_inputs("Terminate"), rho_charge=1600.0, energy_j_per_kg=4.5e6),
+                _rec(),
+            )
+            phase = _read(case, "constant", "phaseProperties")
+        self.assertEqual(_reactant_esref_token(phase), f"{reactant_esref(1600.0):.12g}")
+        self.assertNotEqual(_reactant_esref_token(phase), f"{reactant_esref(BENCHMARK_RHO0):.12g}")
+
+    def test_ideal_gas_one_d_does_not_receive_the_jwl_reference(self):
+        with tempfile.TemporaryDirectory() as td:
+            case = Generator1D(td).generate(
+                "ig",
+                replace(_inputs("Terminate"), source_model=SOURCE_MODEL_IG),
+                _rec(),
+            )
+            phase = _read(case, "constant", "phaseProperties")
+        self.assertNotIn("Esref", phase)
+        self.assertNotIn("BirchMurnaghan3", phase)
+
+
+def _read(case_dir: str, *parts: str) -> str:
+    with open(os.path.join(case_dir, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _reactant_esref_token(phase: str) -> str:
+    reactants, rest = phase.split("products", 1)
+    products, air = rest.split("air", 1)
+    match = re.search(
+        r"\bEsref\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)",
+        reactants,
+    )
+    if match is None:
+        raise AssertionError("reactant Esref was not written")
+    if reactants.count("Esref") != 1 or "Esref" in products or "Esref" in air:
+        raise AssertionError("Esref escaped the reactant block")
+    if re.search(r"\be0\b", products):
+        raise AssertionError("product JWL e0 must stay at the solver default")
+    return match.group(1)
 
 
 if __name__ == "__main__":

@@ -152,6 +152,23 @@ class ProfileAndConservationTests(unittest.TestCase):
         self.assertIsNone(cmp.rel_diff[0])
         self.assertIsNotNone(cmp.rel_diff[1])
 
+    def test_full_sphere_sector_scales_by_two_pi_over_theta(self):
+        theta = 2.0 * math.radians(remap_engine.WEDGE_HALF_ANGLE_DEG)
+        sector_volume = 2.0 * theta / 3.0
+        items = remap_engine.conservation_1d_2d(
+            r_1d=[0.0, 1.0],
+            rho_1d=[1.0, 1.0],
+            alpha_1d=None,
+            r_2d=[0.5],
+            z_2d=[0.0],
+            rho_2d=[1.0],
+            alpha_2d=None,
+            cell_volume_2d=[sector_volume],
+            r_max=1.0,
+        )
+        self.assertAlmostEqual(items[0].target, 4.0 * math.pi / 3.0, places=9)
+        self.assertAlmostEqual(items[0].target / sector_volume, 2.0 * math.pi / theta, places=9)
+
     def test_spherical_mass_uniform(self):
         r = np.linspace(0.0, 1.0, 21)
         rho = np.ones_like(r)

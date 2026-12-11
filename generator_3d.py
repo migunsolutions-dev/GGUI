@@ -22,6 +22,7 @@ from initialization_plan import (
 )
 from mesh_domain import align_domain_to_cell_size
 import jwl_activation_energy as jwl_act
+from bm3_reactant_energy import reactant_esref
 from material_catalog import jwl_parameters
 from models import CaseInputs3D
 from output_options import extra_function_objects, obstacle_monitor_block, section_plane_point, surfaces_vtk_block
@@ -2003,6 +2004,9 @@ dumpLevel      true;
             dimension="3D",
         )
         e0_val = act.E0_pa
+        # Same reactant reference as 1D and 2D. Products keep JWL e0 at its
+        # solver default of 0; that entry is part of the pressure law.
+        esref = reactant_esref(float(inputs.rho_charge))
 
         remap_enabled = getattr(inputs, "remap_enabled", False)
         R_charge = dims.get("radius", 0.05)
@@ -2062,7 +2066,7 @@ c4
         equationOfState {{ rho0 {inputs.rho_charge}; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }}
         specie {{ molWeight 55.0; }}
         transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ Cv 1400; Hf 0.0; }}
+        thermodynamics {{ Cv 1400; Hf 0.0; Esref {esref:.12g}; }}
     }}
     products
     {{

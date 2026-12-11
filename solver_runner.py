@@ -694,7 +694,13 @@ class SolverRunner(QThread):
             if not path:
                 return
             try:
-                if self._run_started_at > 0.0 and os.path.getmtime(path) < self._run_started_at:
+                # A file from before this run is ignored. Two seconds covers a
+                # coarse filesystem timestamp without accepting the test's
+                # ten-second-old probe.
+                if (
+                    self._run_started_at > 0.0
+                    and os.path.getmtime(path) < self._run_started_at - 2.0
+                ):
                     return
             except OSError:
                 return

@@ -409,11 +409,12 @@ def conservation_1d_2d(
     rho1 = np.asarray(rho_1d, dtype=float)[mask1]
     m1 = spherical_mass(r1, rho1)
     m2_wedge = wedge_mass(r_2d, z_2d, rho_2d, cell_volume=cell_volume_2d)
-    # Scale wedge to full sphere: full / wedge = 4π / theta.
+    # Azimuthal sector of a full sphere: volume (2/3)*theta*R^3, so the
+    # revolution factor is 2π/theta. 4π/theta is a hemisphere factor too many.
     theta = 2.0 * math.radians(WEDGE_HALF_ANGLE_DEG)
-    scale = 4.0 * math.pi / theta if theta > 0.0 else None
+    scale = 2.0 * math.pi / theta if theta > 0.0 else None
     m2 = m2_wedge * scale if m2_wedge is not None and scale is not None else None
-    geom = "1D: dV=4*pi*r^2*dr ; 2D wedge scaled to 4*pi by 4*pi/theta_wedge"
+    geom = "1D: dV=4*pi*r^2*dr ; 2D wedge scaled to a full sphere by 2*pi/theta_wedge"
     items = [
         ConservationCompare(
             quantity="total_mass",

@@ -132,6 +132,32 @@ class HistoryQualityTests(unittest.TestCase):
         self.assertIsNotNone(short_run.impulse_pa_s)
         self.assertFalse(short_run.impulse_truncated)
 
+    def test_gap_does_not_shift_the_impulse_index(self):
+        p_atm = 101325.0
+        times = [float(i) for i in range(11)]
+        over = [0.0, 0.0, 2e5, 4e5, 3e5, 2e5, 1e5, 5e4, 0.0, -1e3, -1e3]
+        pressure = [p_atm + value for value in over]
+        impulse = [float(i) for i in range(11)]
+        intact = assess_history(times, pressure, impulse, p_atm=p_atm, reached_end=True)
+        self.assertTrue(intact.comparable)
+        self.assertEqual(intact.positive_phase_end_time_s, 8.0)
+        self.assertEqual(intact.impulse_pa_s, 8.0)
+
+        gapped_pressure = list(pressure)
+        gapped_pressure[4] = float("nan")
+        gapped = assess_history(times, gapped_pressure, impulse, p_atm=p_atm, reached_end=True)
+        self.assertEqual(gapped.positive_phase_end_time_s, 8.0)
+        self.assertIsNone(gapped.impulse_pa_s)
+        self.assertFalse(gapped.comparable)
+        self.assertNotEqual(gapped.impulse_pa_s, 7.0)
+
+        missing_impulse = list(impulse)
+        missing_impulse[8] = float("nan")
+        missing = assess_history(times, pressure, missing_impulse, p_atm=p_atm, reached_end=True)
+        self.assertEqual(missing.positive_phase_end_time_s, 8.0)
+        self.assertIsNone(missing.impulse_pa_s)
+        self.assertFalse(missing.comparable)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -58,16 +59,19 @@ class Generator1DIGTests(unittest.TestCase):
 
     def test_ig_setfields_uses_added_energy_pressure(self):
         case_dir, inputs = self._generate(SOURCE_MODEL_IG)
-        rec = _rec()
+        audit = json.loads(self._read(case_dir, "ggui_ig_source_audit.json"))
+        region = audit["source_region"]
+        self.assertAlmostEqual(region["requested_cell_size_m"], inputs.cell_size)
         state = derive_ig_state(
             mass_kg=inputs.mass_kg,
             rho_charge=inputs.rho_charge,
             energy_j_per_kg=inputs.energy_j_per_kg,
             p_atm=inputs.p_atm,
             t_atm=inputs.t_atm,
-            r_min_m=rec.r_min,
-            cell_size_m=inputs.cell_size,
+            r_min_m=region["r_min_m"],
+            cell_size_m=region["mesh_cell_size_m"],
         )
+        self.assertAlmostEqual(state.shell.cell_size_m, region["mesh_cell_size_m"])
         self.assertEqual(state.production_energy_convention, ENERGY_CONVENTION_DETONATION_ADDED)
         sf = self._read(case_dir, "system", "setFieldsDict")
         compact = sf.replace(" ", "")

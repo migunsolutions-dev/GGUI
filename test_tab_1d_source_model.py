@@ -52,6 +52,56 @@ class Tab1DSourceModelTests(unittest.TestCase):
         tab.combo_source.setCurrentIndex(tab.combo_source.findData(SOURCE_MODEL_IG))
         self.assertFalse(tab.btn_edit_comp.isEnabled())
 
+    def test_saved_custom_coefficients_round_trip(self):
+        tab = Tab1D()
+        saved = {
+            "rho": 1500.0,
+            "A": 123456789.0,
+            "B": 23456789.0,
+            "R1": 3.2,
+            "R2": 1.3,
+            "omega": 0.27,
+            "E0": 3.5e6,
+        }
+        tab.set_case_inputs(
+            {
+                "material_name": "Custom",
+                "material_props": saved,
+                "rho_charge": 1500.0,
+                "energy_j_per_kg": 3.5e6,
+            }
+        )
+        loaded = tab.get_case_inputs()
+        self.assertEqual(loaded.material_name, "Custom")
+        self.assertEqual(loaded.material_props["A"], 123456789.0)
+        self.assertEqual(loaded.material_props["R1"], 3.2)
+        self.assertEqual(loaded.material_props["omega"], 0.27)
+        tab.set_case_inputs({"material_name": "TNT", "rho_charge": 1630.0})
+        self.assertEqual(tab.get_selected_material_properties()["A"], 371.2e9)
+
+    def test_custom_editor_stores_coefficients_without_using_the_catalog(self):
+        tab = Tab1D()
+        tab.combo_comp.setCurrentText("Custom")
+        self.assertEqual(tab.btn_edit_comp.receivers(tab.btn_edit_comp.clicked), 1)
+        tab._apply_custom_jwl(
+            {"rho": 1500.0, "A": 123456789.0, "B": 23456789.0, "R1": 3.2, "R2": 1.3, "omega": 0.27, "E0": 3.5e6}
+        )
+        loaded = tab.get_case_inputs()
+        self.assertEqual(loaded.material_props["A"], 123456789.0)
+        self.assertEqual(loaded.material_props["R1"], 3.2)
+        self.assertEqual(loaded.material_props["omega"], 0.27)
+        self.assertAlmostEqual(loaded.rho_charge, 1500.0)
+        self.assertAlmostEqual(loaded.energy_j_per_kg, 3.5e6)
+
+    def test_invalid_energy_does_not_invent_a_catalog_pressure(self):
+        tab = Tab1D()
+        tab.combo_source.setCurrentIndex(tab.combo_source.findData(SOURCE_MODEL_IG))
+        tab.edit_energy.setText("bad input")
+        self.assertIsNone(tab.charge_pressure_pa())
+        tab.recalc_stats()
+        with self.assertRaises(ValueError):
+            tab.get_case_inputs()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2843,6 +2843,17 @@ class Tab2D(QWidget):
                     self._set_combo_stored_value(widget, stored)
                 else:
                     widget.setCurrentText(stored)
+            custom_props = values.get("material_props")
+            if (
+                str(values.get("material_name") or "") == "Custom"
+                and isinstance(custom_props, dict)
+                and custom_props
+            ):
+                stored_custom = dict(self.materials_db.get("Custom", {}))
+                for key in ("rho", "energy", "A", "B", "R1", "R2", "omega"):
+                    if key in custom_props and custom_props[key] is not None:
+                        stored_custom[key] = custom_props[key]
+                self.materials_db["Custom"] = stored_custom
             checks = (
                 (self.chk_adjust, "adjust_time_step"),
                 (self.chk_dump_level, "dump_level"),

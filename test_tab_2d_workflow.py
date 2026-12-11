@@ -30,6 +30,29 @@ class Tab2DWorkflowTests(unittest.TestCase):
     def tearDown(self):
         self.tab.close()
 
+    def test_saved_custom_coefficients_return_from_the_getter(self):
+        self.tab.set_case_inputs(
+            {
+                "material_name": "Custom",
+                "material_props": {
+                    "rho": 1500.0,
+                    "energy": 3.5e6,
+                    "A": 123456789.0,
+                    "B": 23456789.0,
+                    "R1": 3.2,
+                    "R2": 1.3,
+                    "omega": 0.27,
+                },
+                "rho_charge": 1500.0,
+                "energy_j_per_kg": 3.5e6,
+            }
+        )
+        loaded = self.tab.get_case_inputs()
+        self.assertEqual(loaded.material_name, "Custom")
+        self.assertEqual(loaded.material_props["A"], 123456789.0)
+        self.assertEqual(loaded.material_props["R1"], 3.2)
+        self.assertEqual(loaded.material_props["omega"], 0.27)
+
     def test_stop_mode_round_trip_defaults_to_end_time(self):
         self.assertTrue(self.tab.radio_stop_end.isChecked())
         self.assertFalse(self.tab.radio_stop_radius.isChecked())

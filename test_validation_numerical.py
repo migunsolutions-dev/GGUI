@@ -49,6 +49,46 @@ End
         )
         self.assertEqual(parsed["courant_max"], [0.0050246011046])
 
+    def test_execution_time_without_footer_is_not_completion(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Time = 1\nExecutionTime = 1 s  ClockTime = 1 s\n"
+        )
+        self.assertFalse(parsed["completed"])
+        self.assertEqual(parsed["cpu_time_s"], 1.0)
+
+    def test_endtime_word_is_not_a_footer(self):
+        parsed = numerical_engine.parse_solver_log("endTime 1;\nTime = 1\n")
+        self.assertFalse(parsed["completed"])
+        self.assertFalse(numerical_engine.parse_solver_log("the end of the log\n")["completed"])
+
+    def test_standalone_end_and_finalising_are_completion(self):
+        self.assertTrue(numerical_engine.parse_solver_log("Time = 1\nEnd\n")["completed"])
+        self.assertTrue(
+            numerical_engine.parse_solver_log("Finalising parallel run\n")["completed"]
+        )
+
+    def test_fatal_overrides_an_end_line(self):
+        parsed = numerical_engine.parse_solver_log("FOAM FATAL ERROR\nEnd\n")
+        self.assertTrue(parsed["foam_fatal"])
+        self.assertFalse(parsed["completed"])
+
+    def test_mesh_events_use_the_preceding_time(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Time = 1\n"
+            "Time = 3\n"
+            "Refined from 10 to 20 cells\n"
+            "Time = 4\n"
+            "Unrefined from 20 to 12 cells\n"
+        )
+        self.assertEqual(parsed["cells_series"], [(3.0, 20), (4.0, 12)])
+        self.assertEqual(parsed["refine_events"], 1)
+        self.assertEqual(parsed["unrefine_events"], 1)
+
+    def test_mesh_event_before_any_time_is_counted_but_not_dated(self):
+        parsed = numerical_engine.parse_solver_log("Refined from 1 to 2 cells\nTime = 3\n")
+        self.assertEqual(parsed["refine_events"], 1)
+        self.assertEqual(parsed["cells_series"], [])
+
 
 class ReportTests(unittest.TestCase):
     def test_missing_case_is_na_not_pass(self):
@@ -99,6 +139,18 @@ class ReportTests(unittest.TestCase):
             report = numerical_engine.build_report(td, dim="2d", keep_openfoam_time_folders=False)
             self.assertIsNone(report.checkmesh_ok)
             self.assertEqual(report.n_cells, 40000)
+
+    def test_owner_face_list_is_not_a_cell_count(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "constant", "polyMesh"))
+            with open(os.path.join(td, "log.blastFoam"), "w", encoding="utf-8") as handle:
+                handle.write("Time = 1\n")
+            with open(os.path.join(td, "constant", "polyMesh", "owner"), "w", encoding="utf-8") as handle:
+                handle.write("\n6\n(\n0\n0\n0\n0\n0\n0\n)\n")
+            report = numerical_engine.build_report(td, dim="1d")
+            self.assertIsNone(report.n_cells)
+            self.assertEqual(list(report.cells.values), [])
+            self.assertTrue(any("nCells" in note for note in report.notes))
 
 
 if __name__ == "__main__":

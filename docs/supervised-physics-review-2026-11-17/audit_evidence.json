@@ -1,0 +1,169 @@
+{
+  "commit": "74a03da02d9e3be7e97e8c8356e79e08ed678466",
+  "python": "3.12.9 (tags/v3.12.9:fdb8142, Feb  4 2025, 15:27:58) [MSC v.1942 64 bit (AMD64)]",
+  "execution_plan": {
+    "ok": true,
+    "result": {
+      "has_verify_restart": true,
+      "fresh_command": "bash ./Allrun",
+      "status": "signature_accepts_keyword"
+    }
+  },
+  "completion_and_amr": {
+    "ok": true,
+    "result": {
+      "completed_without_end_marker": true,
+      "cells_series": [
+        [
+          1.0,
+          20
+        ]
+      ],
+      "unrefine_events": 1,
+      "owner_fallback_n_cells": 6,
+      "owner_fallback_series": [
+        [
+          1.0,
+          6.0
+        ],
+        [
+          1.0,
+          6.0
+        ]
+      ]
+    }
+  },
+  "history_impulse": {
+    "ok": true,
+    "result": {
+      "intact_end_time": 8.0,
+      "intact_impulse": 8.0,
+      "intact_comparable": true,
+      "nan_end_time": 8.0,
+      "nan_impulse": 7.0,
+      "nan_comparable": true
+    }
+  },
+  "conservation_factor": {
+    "ok": true,
+    "result": {
+      "half_angle_deg": 5.0,
+      "theta_rad": 0.17453292519943295,
+      "volume_passed_m3": 0.11635528346628864,
+      "hemisphere_sector_not_used_m3": 0.05817764173314432,
+      "analytic_full_sphere_mass": 4.1887902047863905,
+      "function_source_two_point_quadrature": 3.141592653589793,
+      "function_target": 8.377580409572781,
+      "target_over_analytic_full_sphere": 2.0,
+      "implied_scale_target_over_sector": 72.0,
+      "revolution_scale_for_full_sphere": 36.0,
+      "geometry_string": "1D: dV=4*pi*r^2*dr ; 2D wedge scaled to 4*pi by 4*pi/theta_wedge",
+      "callers": [
+        "validation\\remap.py"
+      ]
+    }
+  },
+  "energy_and_atmosphere": {
+    "ok": true,
+    "result": {
+      "rho0": 1630.0,
+      "T_K": 288.0,
+      "stored_energy_omitted_Esref_j_per_kg": 5868981.412269938,
+      "stored_energy_corrected_Esref_j_per_kg": 403200.0,
+      "phase_1d_has_Esref": false,
+      "phase_2d_has_Esref": true,
+      "phase_2d_esref_line": "thermodynamics { Cv 1400; Hf 0.0; Esref -5048371.41227; }",
+      "rho_air_written": "dimensions [1 -3 0 0 0 0 0]; internalField uniform 0.9285051067780874;",
+      "ambient_rho_at_80kPa_300K": 0.9285051067780874
+    }
+  },
+  "ig_spacing": {
+    "ok": true,
+    "result": {
+      "one_kg_cell_0p07_rejected_before_mesh": "IgSourceStateError: mesh inner radius 0.07 m is not inside the charge radius 0.053039220897352767 m; the source region would be empty",
+      "generated_case": {
+        "requested_cell_size_m": 0.02,
+        "requested_radius_m": 1.1,
+        "requested_mass_kg": 8.0,
+        "charge_radius_m": 0.10607844179470553,
+        "mesh_divisions": [
+          1,
+          1,
+          63
+        ],
+        "mesh_r_min_m": 0.02121568836250743,
+        "mesh_r_max_m": 1.3000000001372474,
+        "mesh_simple_grading": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "mesh_radial_edge_m": 1.27878431177474,
+        "mesh_radial_spacing_m": 0.020298163678964126,
+        "ig_audit_cell_size_m": 0.02,
+        "ig_audit_r_min_m": 0.02121568835894111,
+        "ig_audit_n_source_cells": 4,
+        "spacing_ratio_audit_over_mesh": 0.985310805268896,
+        "audit_mass_error_rel": 0.0,
+        "audit_mass_basis": "full-sphere-equivalent radial shell; mesh cell volumes deliberately unused"
+      }
+    }
+  },
+  "remap_package": {
+    "ok": true,
+    "result": {
+      "returncode": 0,
+      "probe": {
+        "loaded": {
+          "remap_radial": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_radial.py",
+          "remap_native_io": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_native_io.py",
+          "remap_fields_2d": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_fields_2d.py",
+          "remap_snapshot_1d": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_snapshot_1d.py",
+          "remap_handoff_1d": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_handoff_1d.py",
+          "remap_extent": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\remap_extent.py",
+          "completion_1d": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\completion_1d.py",
+          "models": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\models.py",
+          "validation.map_1d": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\validation\\map_1d.py",
+          "validation.metrics": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\validation\\metrics.py",
+          "validation.probes": "C:\\Users\\migun\\AppData\\Local\\Temp\\ggui-audit-remap-p3dodc9i\\validation\\probes.py"
+        },
+        "loaded_outside_case": [],
+        "repository_module_visible": false
+      },
+      "stderr": "",
+      "copied_names": [
+        "__pycache__",
+        "_audit_import_probe.py",
+        "completion_1d.py",
+        "models.py",
+        "remap_extent.py",
+        "remap_fields_2d.py",
+        "remap_handoff_1d.py",
+        "remap_native_io.py",
+        "remap_radial.py",
+        "remap_snapshot_1d.py",
+        "validation"
+      ],
+      "launch_cwd_is_case": false,
+      "python_flags": "-I"
+    }
+  },
+  "custom_material_ui": {
+    "ok": true,
+    "result": {
+      "file_A": 123456789.0,
+      "file_R1": 3.2,
+      "file_omega": 0.27,
+      "restored_A": 300000000000.0,
+      "restored_R1": 4.0,
+      "restored_omega": 0.3,
+      "edit_clicked_receivers": 0,
+      "malformed_energy_display_pressure_pa": 1924135019.9999998,
+      "malformed_energy_getter": "ValueError: could not convert string to float: 'bad input'",
+      "malformed_energy_value": null,
+      "catalog_fallback_E0": 3000000.0,
+      "display_matches_catalog_fallback": true,
+      "source_model_during_malformed_entry": "IG_ISOTHERMAL_BURST"
+    }
+  }
+}

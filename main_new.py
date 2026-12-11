@@ -2,6 +2,7 @@
 BlastFoam GUI Manager - Refactored UI
 Main application window with multi-panel layout following specification.
 """
+import json
 import sys
 import os
 import subprocess
@@ -552,6 +553,7 @@ class BlastFoamApp(QMainWindow):
         # Explicitly clear any widget-driven floor so the window stays shrinkable
         # in both width and height.
         self.setMinimumSize(0, 0)
+        self._remember_project_snapshot()
 
     def _record_case_initialized(self, dimension, case_dir, inputs):
         session = CaseSession()
@@ -683,6 +685,22 @@ class BlastFoamApp(QMainWindow):
             shutdown = getattr(viewer, "shutdown_viewer", None)
             if callable(shutdown):
                 shutdown()
+        if self._project_has_unsaved_edits() and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            choice = QMessageBox.question(
+                self,
+                "Unsaved project",
+                "The project has changes that are not saved.",
+                QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+                QMessageBox.Cancel,
+            )
+            if choice == QMessageBox.Cancel:
+                event.ignore()
+                return
+            if choice == QMessageBox.Save:
+                self._on_save_model()
+                if self._project_has_unsaved_edits():
+                    event.ignore()
+                    return
         event.accept()
 
     def _init_toolbar(self):
@@ -935,6 +953,15 @@ class BlastFoamApp(QMainWindow):
     
     def _on_open_model(self):
         """Open a versioned GGUI project file."""
+        if self._prep_is_active() or (
+            self.runner is not None and self.runner.isRunning()
+        ):
+            QMessageBox.warning(
+                self,
+                "Operation in progress",
+                "Wait for the active operation or interrupt it before opening a project.",
+            )
+            return
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Open GGUI Project",
@@ -973,6 +1000,7 @@ class BlastFoamApp(QMainWindow):
                 self._output_file_options.dim3d.cycle_write = legacy_cycle_3d
             self._apply_output_file_options(self._output_file_options)
             self.current_project_path = os.path.abspath(path)
+            self._remember_project_snapshot()
             self._release_open_project_runtime()
             selected = project.get("gui_state", {}).get(
                 "selected_primary_tab", "General 3D"
@@ -1933,6 +1961,37 @@ class BlastFoamApp(QMainWindow):
         dlg.raise_()
         dlg.activateWindow()
 
+    def _project_snapshot(self) -> str:
+        selected = {
+            self.tab_1d: "Spherical – 1D",
+            self.tab_2d: "Cylindrical – 2D",
+            self.tab_3d: "General 3D",
+        }.get(self.tabs.currentWidget(), "General 3D")
+        payload = capture_project_payload(
+            self.tab_3d,
+            self.probes_model,
+            self.tab_2d,
+            self.tab_1d,
+            selected_primary_tab=selected,
+            output_file_options=getattr(self, "_output_file_options", None),
+        )
+        return json.dumps(payload, sort_keys=True, default=str)
+
+    def _remember_project_snapshot(self) -> None:
+        try:
+            self._saved_project_snapshot = self._project_snapshot()
+        except Exception:
+            self._saved_project_snapshot = None
+
+    def _project_has_unsaved_edits(self) -> bool:
+        baseline = getattr(self, "_saved_project_snapshot", None)
+        if not isinstance(baseline, str):
+            return False
+        try:
+            return self._project_snapshot() != baseline
+        except Exception:
+            return True
+
     def _on_save_model(self):
         """Save current model to its existing project path."""
         if not self.current_project_path:
@@ -1971,6 +2030,7 @@ class BlastFoamApp(QMainWindow):
                 output_file_options=self._output_file_options,
             )
             write_project_atomic(path, payload)
+            self._saved_project_snapshot = self._project_snapshot()
             self.status_bar.set_status("Project saved", "#2ecc71")
             return True
         except (OSError, TypeError, ValueError) as exc:
@@ -3527,6 +3587,12 @@ class BlastFoamApp(QMainWindow):
 
     def on_simulation_finished(self, success):
         """Handle simulation completion"""
+        try:
+            sender = self.sender()
+        except Exception:
+            sender = None
+        if sender is not None and sender is not self.runner:
+            return
         state = self.__dict__
         finished_mode = state.get("_active_run_mode")
         finished_case_dir = state.get("_active_run_case_dir", "")

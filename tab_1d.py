@@ -1,10 +1,13 @@
 import math
 import os
+from typing import Optional
+
 import numpy as np
 from PyQt5.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel, QPushButton, QFrame,
     QGroupBox, QFormLayout, QComboBox, QDoubleSpinBox, QSpinBox, QLineEdit,
-    QRadioButton, QButtonGroup, QSplitter, QScrollArea, QSizePolicy, QTabWidget
+    QRadioButton, QButtonGroup, QSplitter, QScrollArea, QSizePolicy, QTabWidget,
+    QDialog, QDialogButtonBox
 )
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont, QImage, QPixmap
@@ -238,6 +241,7 @@ class Tab1D(QWidget):
         self._gauge_locations = ()
         self._last_domain_radius = 1.0
         self._last_run_case_dir = ""
+        self._custom_material_props = None
 
         self.setup_ui()
         self._last_domain_radius = float(self.spin_radius.value())
@@ -298,6 +302,12 @@ class Tab1D(QWidget):
         self.combo_comp.blockSignals(True)
         try:
             self.combo_comp.setCurrentText(material_name or "Custom")
+            if (material_name or "Custom") == "Custom":
+                stored = values.get("material_props")
+                if isinstance(stored, dict) and stored:
+                    self._custom_material_props = dict(stored)
+            elif values.get("material_name"):
+                self._custom_material_props = None
             for widget, key in (
                 (self.spin_radius, "radius"),
                 (self.spin_cellsize, "cell_size"),
@@ -381,7 +391,63 @@ class Tab1D(QWidget):
             "ANFO": {"rho": 840,  "A": 49.46e9, "B": 1.89e9,  "R1": 3.90, "R2": 1.10, "omega": 0.33, "E0": 3.79e6},
             "Custom": {"rho": 1000,"A": 300.0e9, "B": 3.0e9,   "R1": 4.0,  "R2": 1.0,  "omega": 0.30, "E0": 3.00e6}
         }
+        if mat_name == "Custom":
+            stored = getattr(self, "_custom_material_props", None)
+            if isinstance(stored, dict) and stored:
+                return dict(stored)
         return materials.get(mat_name, materials["C4"])
+
+    def _open_custom_material_dialog(self) -> None:
+        """Edit the Custom JWL coefficients. Catalog materials are not this dialog."""
+        if self.combo_comp.currentText() != "Custom":
+            return
+        if is_ideal_gas_source(self.selected_source_model()):
+            return
+        current = dict(self.get_selected_material_properties())
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Custom Material — JWL Parameters")
+        form = QFormLayout(dialog)
+        fields = (
+            ("rho", "Density ρ [kg/m³]", float(self.spin_density.value()), 100.0, 1.0e4, 0),
+            ("E0", "Energy E0 [J/kg]", self._entered_specific_energy() or float(current.get("E0") or 0.0), 1.0e5, 1.0e8, 2),
+            ("A", "JWL A [Pa]", float(current.get("A") or 0.0), 1.0e8, 1.0e12, 2),
+            ("B", "JWL B [Pa]", float(current.get("B") or 0.0), 1.0e6, 1.0e12, 2),
+            ("R1", "JWL R1", float(current.get("R1") or 0.0), 1.0, 10.0, 2),
+            ("R2", "JWL R2", float(current.get("R2") or 0.0), 0.1, 5.0, 2),
+            ("omega", "JWL ω", float(current.get("omega") or 0.0), 0.1, 1.0, 2),
+        )
+        spins = {}
+        for key, label, value, low, high, decimals in fields:
+            spin = QDoubleSpinBox()
+            spin.setRange(low, high)
+            spin.setDecimals(decimals)
+            spin.setValue(value)
+            form.addRow(label, spin)
+            spins[key] = spin
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        self._apply_custom_jwl(
+            {
+                "rho": spins["rho"].value(),
+                "A": spins["A"].value(),
+                "B": spins["B"].value(),
+                "R1": spins["R1"].value(),
+                "R2": spins["R2"].value(),
+                "omega": spins["omega"].value(),
+                "E0": spins["E0"].value(),
+            }
+        )
+
+    def _apply_custom_jwl(self, props: dict) -> None:
+        self.combo_comp.setCurrentText("Custom")
+        self._custom_material_props = dict(props)
+        self.spin_density.setValue(float(props["rho"]))
+        self.edit_energy.setText(f"{float(props['E0']):.12g}")
+        self.recalc_stats()
 
     def on_material_changed(self):
         props = self.get_selected_material_properties()
@@ -454,6 +520,7 @@ class Tab1D(QWidget):
         self.btn_edit_comp = QPushButton("Edit..")
         self.btn_edit_comp.setFixedWidth(100)
         self.btn_edit_comp.setEnabled(False)
+        self.btn_edit_comp.clicked.connect(self._open_custom_material_dialog)
         comp_layout.addWidget(self.btn_edit_comp)
         charge_layout.addRow("Composition", comp_layout)
 
@@ -708,18 +775,30 @@ class Tab1D(QWidget):
         axes.set_xlabel("Radius (m)")
         axes.set_ylabel(ylabel)
         axes.grid(True)
-        axes.legend(loc="upper right")
+        if axes.get_legend_handles_labels()[0]:
+            axes.legend(loc="upper right")
 
     def _style_overpressure_axes(self) -> None:
         self._style_chart_axes("pressure")
 
-    def charge_pressure_pa(self) -> float:
-        """Charge pressure for the pre-run sketch from the entered density and energy."""
-        rho = float(self.spin_density.value())
+    def _entered_specific_energy(self) -> Optional[float]:
         try:
-            energy = float(self.edit_energy.text())
+            value = float(self.edit_energy.text())
         except (TypeError, ValueError):
-            energy = float(self.get_selected_material_properties().get("E0") or 0.0)
+            return None
+        if not math.isfinite(value):
+            return None
+        return value
+
+    def charge_pressure_pa(self) -> Optional[float]:
+        """Charge pressure for the pre-run sketch from the entered density and energy.
+
+        Text that is not a finite number does not fall back to a catalog energy.
+        """
+        energy = self._entered_specific_energy()
+        if energy is None:
+            return None
+        rho = float(self.spin_density.value())
         if is_ideal_gas_source(self.selected_source_model()):
             e_source = igs.CV_IDEAL_GAS * float(self.spin_temp.value()) + energy
             return ideal_gas_charge_pressure_pa(rho, e_source)
@@ -753,8 +832,13 @@ class Tab1D(QWidget):
             self.canvas.axes.set_ylabel("Overpressure (Pa)" if chart == "pressure" else "Peak overpressure (Pa)")
             self._redraw_canvas()
             return
-        radii, values, label = self._setup_chart_series(chart)
+        series = self._setup_chart_series(chart)
         self.canvas.axes.clear()
+        if series is None:
+            self._style_chart_axes(chart)
+            self._redraw_canvas()
+            return
+        radii, values, label = series
         self.canvas.axes.plot(radii, values, color="#c0392b", linewidth=1.8, label=label)
         self._style_chart_axes(chart)
         self._redraw_canvas()
@@ -768,14 +852,15 @@ class Tab1D(QWidget):
             return (*initial_radial_step(radius, charge_r, rho, ambient.rho), "Density")
         if chart == "energy":
             ambient = igs.ambient_state(self.spin_press.value(), self.spin_temp.value())
-            try:
-                entered = float(self.edit_energy.text())
-            except (TypeError, ValueError):
-                entered = float(self.get_selected_material_properties().get("E0") or 0.0)
+            entered = self._entered_specific_energy()
+            if entered is None:
+                return None
             inside = ambient.e + entered if is_ideal_gas_source(self.selected_source_model()) else entered
             return (*initial_radial_step(radius, charge_r, inside, ambient.e), "Energy")
         if chart == "velocity":
             return (*initial_radial_step(radius, charge_r, 0.0, 0.0), "Velocity")
+        if self.charge_pressure_pa() is None:
+            return None
         radii, overpressures = self.initial_overpressure_profile()
         label = "PMax" if chart == "pmax" else "Pressure"
         return radii, overpressures, label

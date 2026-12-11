@@ -5,6 +5,7 @@ from typing import Dict, Optional, Tuple
 
 import ig_source_state as igs
 import jwl_activation_energy as jwl_act
+from bm3_reactant_energy import reactant_esref
 from atmosphere import ambient_state
 from base_generator import ALPHA_C4_CHECK_SCRIPT_1D, BaseGenerator
 from models import (
@@ -147,25 +148,43 @@ class Generator1D(BaseGenerator):
     def source_model(inputs: CaseInputs1D) -> str:
         return normalize_source_model(getattr(inputs, "source_model", None))
 
-    @staticmethod
+    def radial_division(
+        self, inputs: CaseInputs1D, rec: RecommendedParams1D
+    ) -> Tuple[float, float, int, float]:
+        """The one radial mesh shared by blockMesh and the IG face snap.
+
+        ``n_r`` is chosen from the requested cell size. The spacing that the
+        faces actually have is ``(r_max - r_min) / n_r``.
+        """
+        dx = max(float(inputs.cell_size), 1e-9)
+        r_min = float(rec.r_min)
+        r_max = float(self.source_domain_radius_m(inputs))
+        if r_max <= r_min:
+            r_max = r_min + 10.0 * dx
+        n_r = max(20, int((r_max - r_min) / dx))
+        return r_min, r_max, n_r, (r_max - r_min) / float(n_r)
+
     def ig_state(
-        inputs: CaseInputs1D, rec: RecommendedParams1D
+        self, inputs: CaseInputs1D, rec: RecommendedParams1D
     ) -> Optional[igs.IgBurstState]:
         """The burst state for an IG case, or ``None`` for JWL.
 
         ``None`` is what keeps every JWL dictionary byte-identical to the pre-feature
         generator: the IG code paths are only reachable through this object.
+        The shell uses the mesh face spacing, not the requested cell size.
+        Density and specific energy stay the user values.
         """
         if not is_ideal_gas_source(getattr(inputs, "source_model", None)):
             return None
+        r_min, _r_max, _n_r, mesh_dr = self.radial_division(inputs, rec)
         return igs.derive_ig_state(
             mass_kg=float(inputs.mass_kg),
             rho_charge=float(inputs.rho_charge),
             energy_j_per_kg=float(inputs.energy_j_per_kg),
             p_atm=float(inputs.p_atm),
             t_atm=float(inputs.t_atm),
-            r_min_m=float(rec.r_min),
-            cell_size_m=float(inputs.cell_size),
+            r_min_m=r_min,
+            cell_size_m=mesh_dr,
         )
 
     def write_jwl_energy_audit(self, case_dir: str, inputs: CaseInputs1D) -> None:
@@ -188,6 +207,9 @@ class Generator1D(BaseGenerator):
             case_path=case_dir,
             material_name=str(getattr(inputs, "material_name", "") or ""),
         )
+        region = payload.setdefault("source_region", {})
+        region["requested_cell_size_m"] = float(inputs.cell_size)
+        region["mesh_cell_size_m"] = float(state.shell.cell_size_m)
         self._write_text(
             os.path.join(case_dir, "ggui_ig_source_audit.json"),
             json.dumps(payload, indent=2, sort_keys=False) + "\n",
@@ -479,6 +501,8 @@ thermodynamics  {{ Cv {state.ambient.cv:.10g}; Hf 0; }}
         ign_str = f"({ignition_point[0]:.10g} {ignition_point[1]:.10g} {ignition_point[2]:.10g})"
         rho0 = float(rho_charge) if rho_charge is not None else float(mat_props["rho"])
         act = jwl_act.v2_activation(energy, rho0, material_name=material_name, dimension="1D")
+        # Cancel only BirchMurnaghan3::E(rho0). Cv*T and initiation E0 stay.
+        esref = reactant_esref(rho0)
         
         pp_content = self._foam_header("phaseProperties", "dictionary", location="constant") + f"""
 phases (c4 air);
@@ -491,7 +515,7 @@ c4
         equationOfState {{ rho0 {rho0:.12g}; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }}
         specie {{ molWeight 55.0; }}
         transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ Cv 1400; Hf 0.0; }}
+        thermodynamics {{ Cv 1400; Hf 0.0; Esref {esref:.12g}; }}
     }}
     products
     {{
@@ -549,13 +573,8 @@ air
         # Remap: user radius is the physical outer limit. Standalone Terminate
         # keeps a 10% outlet pad so the stop probe is not on the boundary.
         target_radius = float(inputs.radius)
-        physical_radius = self.source_domain_radius_m(inputs)
-        r_max_val = physical_radius
+        r_min, r_max_val, n_r, _mesh_dr = self.radial_division(inputs, rec)
         dx = max(float(inputs.cell_size), 1e-9)
-        r_min = rec.r_min
-        if r_max_val <= r_min:
-            r_max_val = r_min + 10.0 * dx
-        n_r = max(20, int((r_max_val - r_min) / dx))
 
         # Axis face length is r*sin(θ)*Δφ. Thin wedges + tiny θ freeze CFL at the origin.
         axis_eps, cone_half, wedge_half = self.wedge_angles(inputs)

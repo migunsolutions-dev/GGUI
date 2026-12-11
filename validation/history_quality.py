@@ -81,6 +81,37 @@ def run_reached_end_time(
     return False if is_finite_number(last_time_s) else None
 
 
+def _aligned_pressure_samples(
+    times: Sequence[float], pressure_pa: Sequence[float]
+) -> Tuple[list, list, list, bool]:
+    """Keep pressure samples on their original index.
+
+    A non-physical sample between the first and last usable samples is an
+    internal gap. Impulse is read from that same original index, never from
+    a list that dropped the gap and then reused the pressure index.
+    """
+    count = min(len(times), len(pressure_pa))
+    usable = []
+    t_s = []
+    p_s = []
+    source_index = []
+    for index in range(count):
+        raw_t = times[index]
+        raw_p = pressure_pa[index]
+        ok = is_finite_number(raw_t) and is_physical_probe_value(raw_p)
+        usable.append(ok)
+        if ok:
+            t_s.append(float(raw_t))
+            p_s.append(float(raw_p))
+            source_index.append(index)
+    if not any(usable):
+        return t_s, p_s, source_index, False
+    first = next(index for index, ok in enumerate(usable) if ok)
+    last = len(usable) - 1 - next(index for index, ok in enumerate(reversed(usable)) if ok)
+    internal_gap = any(not ok for ok in usable[first : last + 1])
+    return t_s, p_s, source_index, internal_gap
+
+
 def assess_history(
     times: Sequence[float],
     pressure_pa: Sequence[float],
@@ -97,7 +128,7 @@ def assess_history(
     (which may be the t=0 charge). Impulse for comparison is the sample at
     positive-phase completion, not the last file value.
     """
-    t_s, p_s = _finite_series(times, pressure_pa)
+    t_s, p_s, source_index, internal_gap = _aligned_pressure_samples(times, pressure_pa)
     if len(t_s) < 2 or len(p_s) < 2:
         return HistoryValidity(
             unknown=True,
@@ -147,15 +178,17 @@ def assess_history(
     truncated = (not completed) and (near_end or still_positive or reached is False)
 
     impulse_val = None
-    if impulse_pa_s:
-        aligned = []
-        for raw in impulse_pa_s:
-            if is_finite_number(raw):
-                aligned.append(float(raw))
-        if complete_i is not None and complete_i < len(aligned):
-            impulse_val = aligned[complete_i]
-        elif completed and aligned:
-            impulse_val = aligned[min(len(aligned) - 1, complete_i or (len(aligned) - 1))]
+    impulse_missing = False
+    if completed and impulse_pa_s and complete_i is not None:
+        origin = source_index[complete_i]
+        raw_impulse = impulse_pa_s[origin] if origin < len(impulse_pa_s) else None
+        if is_physical_probe_value(raw_impulse):
+            impulse_val = float(raw_impulse)
+        else:
+            impulse_missing = True
+    misaligned = internal_gap or impulse_missing
+    if misaligned:
+        impulse_val = None
 
     unknown = reached is None
     invalid = (not started) or (not probe_complete)
@@ -166,6 +199,7 @@ def assess_history(
         and probe_complete
         and not truncated
         and not unknown
+        and not misaligned
     )
     if not probe_complete:
         reason = "Probe data is not complete enough; UFC/KB comparison is N/A."
@@ -179,6 +213,9 @@ def assess_history(
     elif unknown:
         reason = "Run completion is unknown; UFC/KB comparison is N/A."
         status = STATUS_UNKNOWN
+    elif misaligned:
+        reason = "Pressure and impulse samples are not aligned; UFC/KB comparison is N/A."
+        status = STATUS_INVALID
     elif not comparable:
         reason = "History is not valid for a UFC/KB comparison."
         status = STATUS_INVALID
