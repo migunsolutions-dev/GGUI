@@ -416,7 +416,7 @@ def format_imported_case_report_2d(state: ImportedCase2DState) -> str:
         f"{'allowed (GGUI generator path)' if state.initialize_allowed else 'blocked'}"
     )
     lines.append(
-        f"  exact END: "
+        f"  Exec END: "
         f"{'allowed after ready' if state.mode == ImportMode2D.IMPORTED_2D_READY else 'disabled until initialized'}"
     )
     lines.append(

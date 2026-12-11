@@ -116,7 +116,7 @@ class Tab2DWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.tab.findChildren(AxisymmetricViewerWidget)), 1)
         texts = {button.text() for button in self.tab.findChildren(type(self.tab.btn_stop))}
         self.assertIn("Initialise Model", texts)
-        self.assertIn("exact END", texts)
+        self.assertIn("Exec END", texts)
         self.assertIn("Interrupt", texts)
         for forbidden in ("Exec 1", "Exec 10", "Exec 100", "Exec 1000", "Run / Resume"):
             self.assertNotIn(forbidden, texts)

@@ -787,7 +787,7 @@ class BlastFoamApp(QMainWindow):
         self.tabs.addTab(self.tab_1d, "Spherical – 1D")
         self.tabs.addTab(self.tab_2d, "Cylindrical – 2D")
         self.tabs.addTab(self.tab_3d, "General 3D")
-        self.tabs.addTab(self.tab_time_history, "Time History Viewer")
+        self.tabs.addTab(self.tab_time_history, "Time-History Viewer")
         self.tabs.addTab(self.tab_validation, "Validation & Verification")
         self.tab_run_plan = TabRunPlan()
         self.tab_run_plan.set_base_provider(self._run_plan_base)
@@ -1672,7 +1672,7 @@ class BlastFoamApp(QMainWindow):
                 f"checkMesh: {'Mesh OK' if check_ok else 'see log'}\n"
                 f"Cells: {actual_cells}\n"
                 f"Charge cells (α.c4>0): {charge_cells}\n\n"
-                "exact END runs blastFoam in the generated GGUI case only.",
+                "Exec END runs blastFoam in the generated GGUI case only.",
             )
             self._show_load_summary_dialog_2d(state)
         except Exception as exc:
@@ -1685,17 +1685,17 @@ class BlastFoamApp(QMainWindow):
         """Run the tutorial Allrun in a Work copy without rewriting its setup."""
         source = getattr(ext, "source_dir", "") or ""
         if not working_copy or not os.path.isdir(working_copy):
-            QMessageBox.critical(self, "exact END", "Working case directory missing.")
+            QMessageBox.critical(self, "Exec END", "Working case directory missing.")
             return
         if os.path.normpath(working_copy) == os.path.normpath(source) and not path_is_under(
             working_copy, self._resolved_case_root()
         ):
             QMessageBox.critical(
-                self, "exact END", "Refusing to run the source case in place."
+                self, "Exec END", "Refusing to run the source case in place."
             )
             return
         if self.runner is not None and self.runner.isRunning():
-            QMessageBox.warning(self, "exact END", "A solver process is already running.")
+            QMessageBox.warning(self, "Exec END", "A solver process is already running.")
             return
         self.tab_2d.set_import_mode(ImportMode2D.IMPORTED_2D_RUNNING)
         self.tab_2d.set_simulation_state(SimulationState2D.RUNNING)
@@ -1751,27 +1751,27 @@ class BlastFoamApp(QMainWindow):
         if ext is None or ext.mode != ImportMode2D.IMPORTED_2D_READY:
             QMessageBox.warning(
                 self,
-                "exact END",
+                "Exec END",
                 "Imported case is not ready. Initialise Model first.",
             )
             return
         wc = ext.working_copy_dir or ext.case_dir
         source = ext.source_dir or ""
         if not wc or not os.path.isdir(wc):
-            QMessageBox.critical(self, "exact END", "Working case directory missing.")
+            QMessageBox.critical(self, "Exec END", "Working case directory missing.")
             return
         if os.path.normpath(wc) == os.path.normpath(source) and not path_is_under(
             wc, self._resolved_case_root()
         ):
             QMessageBox.critical(
-                self, "exact END", "Refusing to run the source case in place."
+                self, "Exec END", "Refusing to run the source case in place."
             )
             return
         if case_needs_tutorial_allrun(wc):
             self._start_tutorial_allrun_2d(ext, wc)
             return
         if self.runner is not None and self.runner.isRunning():
-            QMessageBox.warning(self, "exact END", "A solver process is already running.")
+            QMessageBox.warning(self, "Exec END", "A solver process is already running.")
             return
 
         # Application / mesh / classification preflight
@@ -1785,25 +1785,25 @@ class BlastFoamApp(QMainWindow):
         if app_entries.get("application") != "blastFoam":
             QMessageBox.critical(
                 self,
-                "exact END",
+                "Exec END",
                 f"Expected application blastFoam, got {app_entries.get('application')!r}.",
             )
             return
         if not os.path.isfile(os.path.join(wc, "constant", "polyMesh", "owner")):
-            QMessageBox.critical(self, "exact END", "Mesh missing (constant/polyMesh).")
+            QMessageBox.critical(self, "Exec END", "Mesh missing (constant/polyMesh).")
             return
         if not ext.check_mesh_ok:
-            QMessageBox.critical(self, "exact END", "Latest checkMesh did not pass.")
+            QMessageBox.critical(self, "Exec END", "Latest checkMesh did not pass.")
             return
         try:
             cls = classify_case_topology(wc)
             if cls.classification != CaseDimension.AXISYMMETRIC_WEDGE:
                 QMessageBox.critical(
-                    self, "exact END", "Working case is no longer AXISYMMETRIC_WEDGE."
+                    self, "Exec END", "Working case is no longer AXISYMMETRIC_WEDGE."
                 )
                 return
         except Exception as exc:
-            QMessageBox.critical(self, "exact END", str(exc))
+            QMessageBox.critical(self, "Exec END", str(exc))
             return
 
         # Collect only supported editable GUI values and write to working copy.
@@ -1823,7 +1823,7 @@ class BlastFoamApp(QMainWindow):
         if ext.unsupported_pending_edits:
             QMessageBox.critical(
                 self,
-                "exact END",
+                "Exec END",
                 "Unsupported pending GUI edits block the run:\n"
                 + ", ".join(ext.unsupported_pending_edits),
             )
@@ -1833,7 +1833,7 @@ class BlastFoamApp(QMainWindow):
         write_result = write_control_dict_entries(wc, updates)
         if not write_result.ok:
             QMessageBox.critical(
-                self, "exact END", f"controlDict write failed:\n{write_result.reason}"
+                self, "Exec END", f"controlDict write failed:\n{write_result.reason}"
             )
             return
         if write_result.changed:
@@ -1855,7 +1855,7 @@ class BlastFoamApp(QMainWindow):
                     build_execution_plan(wc, max(1, int(inputs.cores)), ExecutionIntent.RESUME)
                     intent = ExecutionIntent.RESUME
                 except ExecutionPreparationError:
-                    QMessageBox.critical(self, "exact END", str(exc))
+                    QMessageBox.critical(self, "Exec END", str(exc))
                     return
 
         self.tab_2d.set_import_mode(ImportMode2D.IMPORTED_2D_RUNNING)
@@ -2095,7 +2095,7 @@ class BlastFoamApp(QMainWindow):
         <h3>Workflow</h3>
         <ol>
         <li>Configure domain and charge parameters</li>
-        <li>Click "Initialize Model" in the active dimension</li>
+        <li>Click "Initialise Model" in the active dimension</li>
         <li>Click "Run Simulation"</li>
         <li>Monitor progress in status bar and live log</li>
         </ol>
@@ -2563,7 +2563,7 @@ class BlastFoamApp(QMainWindow):
         """Run an explicitly initialized, current 2D case to configured endTime."""
         if self.runner is not None and self.runner.isRunning():
             QMessageBox.warning(
-                self, "exact END", "A solver process is already running."
+                self, "Exec END", "A solver process is already running."
             )
             return
         if getattr(self.tab_2d, "is_imported_mode", False):
@@ -3132,7 +3132,7 @@ class BlastFoamApp(QMainWindow):
             if not self._case_run_guard("3D", inputs):
                 return
             if not self._set_control_dict_one_step(self.active_case_dir_3d):
-                QMessageBox.critical(self, "exact 1", "Could not set one-step end time (check system/controlDict startTime and deltaT).")
+                QMessageBox.critical(self, "Exec 1", "Could not set one-step end time (check system/controlDict startTime and deltaT).")
                 return
             self._start_solver(
                 self.active_case_dir_3d,

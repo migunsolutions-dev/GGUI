@@ -21,7 +21,7 @@ class TabProbes(QWidget):
         layout = QVBoxLayout(self)
 
         header = QHBoxLayout()
-        header.addWidget(QLabel("Probe / Gauge points (shared with 3D Viewer):"))
+        header.addWidget(QLabel("Gauge points (shared with 3D Viewer):"))
         header.addStretch(1)
 
         self.btn_add = QPushButton("Add")

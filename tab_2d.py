@@ -691,7 +691,7 @@ class Tab2D(QWidget):
         self.chk_view_probes.setEnabled(True)
         if not available:
             self.chk_view_mesh.setToolTip("Setup Preview planned grid overlay")
-            self.chk_view_probes.setToolTip("Setup Preview probe markers")
+            self.chk_view_probes.setToolTip("Setup Preview gauge markers")
         else:
             self.chk_view_mesh.setToolTip("")
             self.chk_view_probes.setToolTip("")
@@ -805,7 +805,7 @@ class Tab2D(QWidget):
         self.input_tabs.addTab(self._left_setup_scroll, "Setup")
         self._build_mesh_amr_dialog()
         self._left_output_scroll = self._scroll_tab(self._build_output_tab())
-        output_idx = self.input_tabs.addTab(self._left_output_scroll, "Output & Probes")
+        output_idx = self.input_tabs.addTab(self._left_output_scroll, "Output & Gauges")
         if hasattr(self.input_tabs, "setTabVisible"):
             self.input_tabs.setTabVisible(output_idx, False)
         else:
@@ -1088,10 +1088,7 @@ class Tab2D(QWidget):
             combo.setMaximumWidth(boundary_width)
         self._set_combo_stored_value(self.cmb_bottom, BOUNDARY_SLIP)
         self.radio_stop_end = QRadioButton("Run to End Time")
-        self.radio_stop_radius = QRadioButton(
-            "Terminate at outer radius: stop when the wave reaches the domain edge "
-            "farthest from the axis"
-        )
+        self.radio_stop_radius = QRadioButton("Terminate")
         self.radio_stop_end.setChecked(True)
         self.radio_stop_end.setToolTip("Run until End Time or a manual stop.")
         self.radio_stop_radius.setToolTip(
@@ -1279,7 +1276,7 @@ class Tab2D(QWidget):
             form.addRow(field + ":", check)
         layout.addWidget(group)
 
-        group = QGroupBox("2D Probes — Radius / Height")
+        group = QGroupBox("2D Gauges — Radius / Height")
         gl = QVBoxLayout(group)
         self.tbl_probes = QTableWidget(0, 3)
         self.tbl_probes.setHorizontalHeaderLabels(["Name", "Radius", "Height"])
@@ -1287,8 +1284,8 @@ class Tab2D(QWidget):
         self.tbl_probes.setSelectionBehavior(QAbstractItemView.SelectRows)
         gl.addWidget(self.tbl_probes)
         buttons = QHBoxLayout()
-        self.btn_add_probe = QPushButton("Add Probe")
-        self.btn_remove_probe = QPushButton("Remove Probe")
+        self.btn_add_probe = QPushButton("Add Gauge")
+        self.btn_remove_probe = QPushButton("Remove Gauge")
         buttons.addWidget(self.btn_add_probe)
         buttons.addWidget(self.btn_remove_probe)
         buttons.addStretch()
@@ -1498,7 +1495,7 @@ class Tab2D(QWidget):
         cfl_layout = QHBoxLayout(cfl_row)
         cfl_layout.setContentsMargins(0, 0, 0, 0)
         cfl_layout.setSpacing(6)
-        lbl_cfl = QLabel("CFL / maxCo:")
+        lbl_cfl = QLabel("CFL:")
         lbl_cfl.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         lbl_adjust = QLabel("Adjust time step:")
         lbl_adjust.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
@@ -1534,7 +1531,7 @@ class Tab2D(QWidget):
         group = QGroupBox("Simulation Control")
         gl = QHBoxLayout(group)
         self.btn_initialize = QPushButton("Initialise Model")
-        self.btn_exact_end = QPushButton("exact END")
+        self.btn_exact_end = QPushButton("Exec END")
         self.btn_stop = QPushButton("Interrupt")
         self.btn_log = QPushButton("Open Log", group)
         self.btn_log.setVisible(False)
@@ -1587,7 +1584,7 @@ class Tab2D(QWidget):
         self.chk_view_mirror = QCheckBox("Mirrored View")
         self.chk_view_mirror.setChecked(True)
         self.chk_view_mesh = QCheckBox("Mesh overlay")
-        self.chk_view_probes = QCheckBox("Probe markers")
+        self.chk_view_probes = QCheckBox("Gauge markers")
         self.chk_view_probes.setChecked(True)
         layout.addWidget(self.chk_view_mirror)
         layout.addWidget(self.chk_view_mesh)
@@ -1771,7 +1768,7 @@ class Tab2D(QWidget):
         self.spin_end_time.setToolTip(
             ""
             if use_end_time
-            else "End Time is unused while Terminate at outer radius is selected."
+            else "End Time is unused while Terminate is selected."
         )
 
     def _apply_enablement(self, *_args) -> None:

@@ -739,7 +739,7 @@ class Tab2DMeshModeSelectorTests(unittest.TestCase):
         self.assertIsNotNone(tab.tbl_probes)
         if hasattr(tab.input_tabs, "isTabVisible"):
             self.assertEqual(tab.input_tabs.count(), 2)
-            self.assertEqual(tab.input_tabs.tabText(1), "Output & Probes")
+            self.assertEqual(tab.input_tabs.tabText(1), "Output & Gauges")
             self.assertFalse(tab.input_tabs.isTabVisible(1))
         else:
             self.assertEqual(tab.input_tabs.count(), 1)

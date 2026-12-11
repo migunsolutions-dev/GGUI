@@ -211,7 +211,7 @@ class TabGeneral3D(QWidget):
         obs_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self._left_obs_scroll = obs_scroll
 
-        self.settings_tabs.addTab(model_scroll, "Model Setup")
+        self.settings_tabs.addTab(model_scroll, "Model Parameters")
         self.settings_tabs.addTab(obs_scroll, "Obstacles")
 
         # Info panel: Mesh Plan (live, pre-init) + Initialization Results (post-init only)
@@ -410,7 +410,7 @@ class TabGeneral3D(QWidget):
         self.edit_target_mesh = QLineEdit()
         self.btn_target_mesh = QPushButton("Browse…")
         self.btn_target_mesh.clicked.connect(self._browse_target_mesh)
-        self.btn_write_loads = QPushButton("Write loads.k")
+        self.btn_write_loads = QPushButton("Write LS-DYNA .k")
         self.btn_write_loads.clicked.connect(self._fill_lsdyna_check)
         file_row.addWidget(self.edit_target_mesh, 1)
         file_row.addWidget(self.btn_target_mesh)
@@ -1602,7 +1602,8 @@ class TabGeneral3D(QWidget):
 
         row1 = QHBoxLayout()
         row1.setSpacing(4)
-        self.btn_add = QPushButton("Import STL")
+        self.btn_add = QPushButton("Mesh")
+        self.btn_add.setToolTip("Import an STL mesh.")
         self.btn_del = QPushButton("Delete Selected")
         self.btn_clr = QPushButton("Clear")
         for b in (self.btn_add, self.btn_del, self.btn_clr):
@@ -1830,7 +1831,7 @@ class TabGeneral3D(QWidget):
         self._update_calculated_dt_label()
 
         g2 = QGroupBox("Actions"); v2 = QVBoxLayout(g2)
-        self.btn_init = QPushButton("Initialize Model (Step 0)"); self.btn_init.clicked.connect(self._on_init_clicked)
+        self.btn_init = QPushButton("Initialise Model"); self.btn_init.clicked.connect(self._on_init_clicked)
         self.btn_warning_summary = QPushButton("")
         self.btn_warning_summary.setStyleSheet(
             "QPushButton { color: #c0392b; font-weight: bold; text-align: left; "
@@ -1840,10 +1841,10 @@ class TabGeneral3D(QWidget):
         self.btn_warning_summary.setCursor(Qt.PointingHandCursor)
         self.btn_warning_summary.clicked.connect(self._on_warning_summary_clicked)
         self.btn_warning_summary.hide()
-        self.btn_exact_1 = QPushButton("exact 1")
+        self.btn_exact_1 = QPushButton("Exec 1")
         self.btn_exact_1.setToolTip("Run exactly one time step and stop.")
         self.btn_exact_1.clicked.connect(self.sig_request_run_exact_1.emit)
-        self.btn_exact_end = QPushButton("exact END")
+        self.btn_exact_end = QPushButton("Exec END")
         self.btn_exact_end.setToolTip("Continue run until stop or end time (full run / resume-to-end).")
         self.btn_exact_end.clicked.connect(self.sig_request_run_exact_end.emit)
         self.btn_stop = QPushButton("⏸ Interrupt"); self.btn_stop.clicked.connect(self.sig_request_stop.emit)
@@ -2274,7 +2275,7 @@ class TabGeneral3D(QWidget):
         self.chk_obstacles_wireframe.toggled.connect(self._on_view_option_changed)
         self.chk_tracers = QCheckBox("Show Tracers")
         self.chk_tracers.toggled.connect(self._on_view_option_changed)
-        self.chk_probes = QCheckBox("Show Probes / Gauges")
+        self.chk_probes = QCheckBox("Show Gauges")
         self.chk_probes.toggled.connect(self._on_view_option_changed)
         v2.addWidget(self.chk_mesh)
         v2.addWidget(self.chk_bound)
