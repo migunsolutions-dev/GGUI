@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from dataclasses import replace
+from bm3_reactant_energy import reactant_esref
 from generator_1d import Generator1D
 from models import (
     BOUNDARY_1D_REFLECT,
@@ -358,6 +359,19 @@ functions
             self.assertAlmostEqual(float(handle.read().strip()), 0.5)
         with open(os.path.join(case_dir, "system", "controlDict"), encoding="utf-8") as handle:
             self.assertIn("watchdog_probe", handle.read())
+
+
+class Generator1DReactantEsrefTests(unittest.TestCase):
+    def test_phase_properties_writes_reactant_esref(self):
+        root = tempfile.mkdtemp(prefix="ggui_1d_esref_")
+        case_dir = Generator1D(root).generate("case_esref", _inputs(BOUNDARY_1D_TERMINATE), _rec())
+        with open(os.path.join(case_dir, "constant", "phaseProperties"), encoding="utf-8") as handle:
+            phase = handle.read()
+        rho0 = _inputs(BOUNDARY_1D_TERMINATE).rho_charge
+        token = f"Esref {reactant_esref(rho0):.12g}"
+        reactants, _, rest = phase.partition("products")
+        self.assertIn(token, reactants)
+        self.assertNotIn("Esref", rest)
 
 
 class WatchdogStopLogicTests(unittest.TestCase):

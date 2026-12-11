@@ -20,9 +20,10 @@ blastFoam documented semantics (activationModel.C):
 The reactant cells are initialized separately by
 ``fluidBlastThermo::initializeFields`` -> ``initializeEnergy(p, rho, T)``.
 For BirchMurnaghan3, ``p`` does not depend on ``e`` (``dpde`` is
-``NotImplemented``), so the initial specific energy is the eConst + BM3
-cold-curve evaluation at ``(rho_charge, T_atm)``. That initial energy is
-*not* ``energy_j_per_kg``.
+``NotImplemented``), so the initial specific energy is the eConst
+evaluation at ``(rho_charge, T_atm)``. Production ``Esref`` cancels
+``BirchMurnaghan3::E(rho0)``, leaving ``Cv*T`` at the charge density.
+That initial energy is *not* ``energy_j_per_kg``.
 
 Production V2 writes the same initiation energy in every dimension:
 
@@ -43,6 +44,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from bm3_reactant_energy import reactant_esref, stored_reactant_energy
 from jwl_activation_energy import (
     JWL_ENERGY_SCHEMA_LEGACY,
     JWL_ENERGY_SCHEMA_V2,
@@ -87,16 +89,24 @@ def birch_murnaghan3_cold_energy(rho: float, rho0: float) -> float:
 
 
 def reactant_initial_specific_energy(rho_charge: float, t_atm: float, rho0: Optional[float] = None) -> float:
-    """Specific internal energy of a 1D/2D JWL reactant cell at t = 0.
+    """Specific internal energy of a production JWL reactant cell at t = 0.
 
-    eConst defaults make ``Es = Cv*T + EOS::E(rho)``. blastFoam then uses that
-    value as ``e`` because BM3 ``dpde`` is zero, so ``initializeEnergy`` does
-    not iterate.
+    The dictionaries set ``Esref = Cv*Tstd - BirchMurnaghan3::E(rho0)``.
+    At the charge density that leaves ``Es = Cv*T``. Omitting ``Esref`` would
+    leave ``Cv*T + E(rho0)``, about +5.466e6 J/kg, because blastFoam then
+    defaults ``Esref`` to ``Cv*Tref``. ``BirchMurnaghan3::dpde`` is zero, so
+    ``initializeEnergy`` stores this ``Es`` and does not solve it against
+    pressure.
     """
     rho = float(rho_charge)
-    t = float(t_atm)
+    temperature = float(t_atm)
     ref = float(rho0) if rho0 is not None else rho
-    return REACTANT_CV * t + birch_murnaghan3_cold_energy(rho, ref)
+    return stored_reactant_energy(
+        rho,
+        temperature,
+        reactant_esref(ref),
+        rho0=ref,
+    )
 
 
 def blastfoam_e0_from_initiation(e0_dict_value: float, rho0: float) -> float:
@@ -255,8 +265,9 @@ def budget_dict(budget: JwlEnergyBudget) -> Dict[str, Any]:
             "eos": "BirchMurnaghan3 + eConst Cv=1400",
             "e_init_J_kg": budget.reactant_e_init_j_per_kg,
             "note": (
-                "This is the cell internal energy at t=0, before any lambda "
-                "progress. It is not E_charge."
+                "Production Esref cancels BirchMurnaghan3::E(rho0), so at the "
+                "charge density this is Cv*T before any lambda progress. "
+                "It is not E_charge."
             ),
         },
         "chemical_release": {

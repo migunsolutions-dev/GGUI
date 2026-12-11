@@ -24,8 +24,9 @@ import math
 
 TSTD_SI_K = 298.15
 
-# Constants written into the 2D JWL reactant block. Esref is derived from
-# these values and the active charge density; it is not a fitted number.
+# Constants written into the 1D, 2D, and 3D JWL reactant blocks. Esref is
+# derived from these values and the active charge density; it is not a fitted
+# number.
 BM3_K0_PA = 8.04e9
 BM3_K0_PRIME = 7.97
 BM3_PREF_PA = 101298.0

@@ -34,6 +34,8 @@ _UNREFINE = re.compile(r"Unrefined\s+from\s+(\d+)\s+to\s+(\d+)\s+cells")
 _EXEC = re.compile(r"ExecutionTime\s*=\s*([0-9.]+)\s*s")
 _CLOCK = re.compile(r"ClockTime\s*=\s*([0-9.]+)\s*s")
 _NCELLS = re.compile(r"\bnCells:\s*(\d+)")
+_TIME_LINE = re.compile(r"^[ \t]*Time\s*=\s*([0-9.eE+-]+)[ \t]*$")
+_SOLVER_FOOTER = re.compile(r"(?im)^[ \t]*(?:end|finalising(?:[ \t].*)?)[ \t]*\r?$")
 _NONORTHO = re.compile(r"Max\s+non-orthogonality\s*=\s*([0-9.eE+-]+)", re.I)
 _SKEW = re.compile(r"Max\s+skewness\s*=\s*([0-9.eE+-]+)", re.I)
 
@@ -96,11 +98,9 @@ def parse_solver_log(text: str) -> Dict[str, Any]:
     unrefine = _UNREFINE.findall(text)
     exec_times = [float(x) for x in _EXEC.findall(text)]
     clock_times = [float(x) for x in _CLOCK.findall(text)]
-    cells_series: List[Tuple[float, int]] = []
-    for index, pair in enumerate(refine):
-        t = times[min(index, len(times) - 1)] if times else float(index)
-        cells_series.append((t, int(pair[1])))
+    cells_series = _mesh_events_at_following_time(text)
     low = text.lower()
+    fatal = bool(re.search(r"FOAM\s+FATAL", text, re.I))
     return {
         "times": times,
         "delta_t": delta,
@@ -110,11 +110,40 @@ def parse_solver_log(text: str) -> Dict[str, Any]:
         "cells_series": cells_series,
         "cpu_time_s": exec_times[-1] if exec_times else None,
         "wall_time_s": clock_times[-1] if clock_times else None,
-        "foam_fatal": bool(re.search(r"FOAM\s+FATAL", text, re.I)),
+        "foam_fatal": fatal,
         "foam_error": "foam error" in low,
         "fpe": bool(_FPE_CRASH.search(text)),
-        "completed": ("end" in low[-1200:] or "finalising" in low[-1200:] or bool(exec_times)),
+        "completed": bool(_SOLVER_FOOTER.search(text)) and not fatal,
     }
+
+
+def _mesh_events_at_following_time(text: str) -> List[Tuple[float, int]]:
+    """Attach each refine and unrefine count to the written time that follows it.
+
+    ``refineMesh`` runs before ``runTime++`` and before the next ``Time =``
+    line, which is the mesh ``runTime.write()`` saves (commit d89f58c). An
+    event with no following finite ``Time =`` line is left out of the series.
+    Its occurrence still counts in ``refine_events`` / ``unrefine_events``.
+    """
+    pending: List[int] = []
+    series: List[Tuple[float, int]] = []
+    for line in text.splitlines():
+        stamped = _TIME_LINE.match(line)
+        if stamped:
+            try:
+                value = float(stamped.group(1))
+            except ValueError:
+                pending.clear()
+                continue
+            if is_finite_number(value):
+                for count in pending:
+                    series.append((value, count))
+            pending.clear()
+            continue
+        event = _REFINE.search(line) or _UNREFINE.search(line)
+        if event:
+            pending.append(int(event.group(2)))
+    return series
 
 
 def parse_checkmesh(text: str) -> Dict[str, Any]:
@@ -268,13 +297,13 @@ def build_report(
         n_fixed = report.n_cells
         if n_fixed is None:
             owner = _read(os.path.join(case_dir, "constant", "polyMesh", "owner"))
-            listed = re.search(r"nCells:\s*(\d+)", owner)
+            listed = _NCELLS.search(owner)
             if listed:
                 n_fixed = int(listed.group(1))
-            else:
-                count_match = re.search(r"\n\s*(\d+)\s*\n\s*\(", owner)
-                if count_match:
-                    n_fixed = int(count_match.group(1))
+            elif owner.strip():
+                report.notes.append(
+                    "Cell count was not read because the mesh header has no nCells entry."
+                )
         if n_fixed is not None:
             if report.n_cells is None:
                 report.n_cells = n_fixed

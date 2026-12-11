@@ -13,6 +13,7 @@ from domain.boundaries import (
     vector_boundary_1d,
     vector_boundary_2d,
 )
+from bm3_reactant_energy import reactant_esref
 from domain.explosives import BIRCH_MURNAGHAN, jwl_eos_1d, jwl_eos_2d, jwl_eos_3d
 from domain.gauges import probes_block_1d, probes_block_2d, probes_block_3d
 from domain.schemes import fv_schemes_body, fv_solution_body
@@ -208,9 +209,12 @@ class ExplosiveTextTests(unittest.TestCase):
         for body in (one, two, three):
             self.assertIn(token, body)
             self.assertIn("Gamma 0.25; pRef 101298;", body)
-        self.assertNotIn("Esref", one)
-        self.assertNotIn("Esref", three)
-        self.assertIn("Esref ", two)
+        esref = f"Esref {reactant_esref(1601.0):.12g}"
+        for body in (one, two, three):
+            self.assertIn(esref, body)
+            reactants, _, rest = body.partition("products")
+            self.assertEqual(reactants.count("Esref"), 1)
+            self.assertNotIn("Esref", rest)
         self.assertIn("A 609770000000.0;", one)
         self.assertIn(f"A {JWL_PARAMETERS['C4']['A']:.12g};", two)
         self.assertNotIn("A 609770000000.0;", two)

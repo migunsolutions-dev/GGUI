@@ -43,17 +43,27 @@ class HistoryValidity:
         return self.comparable and self.status == STATUS_OK
 
 
-def _finite_series(
-    times: Sequence[float], values: Sequence[float]
-) -> Tuple[Tuple[float, ...], Tuple[float, ...]]:
+def _pressure_samples_with_source_index(
+    times: Sequence[float], pressure_pa: Sequence[float]
+) -> Tuple[Tuple[float, ...], Tuple[float, ...], Tuple[int, ...]]:
+    """Drop unusable pressure samples without forgetting their time index.
+
+    Impulse is stored on the original sample index. A NaN pressure must not
+    compact the series and then reuse that compact index on the impulse list.
+    """
     out_t = []
-    out_v = []
-    for raw_t, raw_v in zip(times, values):
-        if not is_finite_number(raw_t) or not is_physical_probe_value(raw_v):
+    out_p = []
+    source = []
+    count = min(len(times), len(pressure_pa))
+    for index in range(count):
+        raw_t = times[index]
+        raw_p = pressure_pa[index]
+        if not is_finite_number(raw_t) or not is_physical_probe_value(raw_p):
             continue
         out_t.append(float(raw_t))
-        out_v.append(float(raw_v))
-    return tuple(out_t), tuple(out_v)
+        out_p.append(float(raw_p))
+        source.append(index)
+    return tuple(out_t), tuple(out_p), tuple(source)
 
 
 def run_reached_end_time(
@@ -97,7 +107,7 @@ def assess_history(
     (which may be the t=0 charge). Impulse for comparison is the sample at
     positive-phase completion, not the last file value.
     """
-    t_s, p_s = _finite_series(times, pressure_pa)
+    t_s, p_s, source_index = _pressure_samples_with_source_index(times, pressure_pa)
     if len(t_s) < 2 or len(p_s) < 2:
         return HistoryValidity(
             unknown=True,
@@ -147,15 +157,10 @@ def assess_history(
     truncated = (not completed) and (near_end or still_positive or reached is False)
 
     impulse_val = None
-    if impulse_pa_s:
-        aligned = []
-        for raw in impulse_pa_s:
-            if is_finite_number(raw):
-                aligned.append(float(raw))
-        if complete_i is not None and complete_i < len(aligned):
-            impulse_val = aligned[complete_i]
-        elif completed and aligned:
-            impulse_val = aligned[min(len(aligned) - 1, complete_i or (len(aligned) - 1))]
+    if impulse_pa_s and complete_i is not None:
+        origin = source_index[complete_i]
+        if origin < len(impulse_pa_s) and is_finite_number(impulse_pa_s[origin]):
+            impulse_val = float(impulse_pa_s[origin])
 
     unknown = reached is None
     invalid = (not started) or (not probe_complete)

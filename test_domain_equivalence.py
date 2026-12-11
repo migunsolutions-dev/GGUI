@@ -16,16 +16,17 @@ from models_2d import CaseInputs2D, ProbePoint2D
 from test_generator_1d import _inputs, _rec
 from test_generator_3d import _minimal
 
-# SHA-256 of the dictionaries this split rewires, captured before the call-site
-# change. dynamicMeshDict is included so the AMR writers stay untouched.
-# controlDict is omitted: automatic validation radii follow the screen DPI, so
-# that file is not a stable byte lock. Probe-block formatting is checked with
-# fixed coordinates in test_domain_builders.py.
+# SHA-256 of the dictionaries this split rewires. dynamicMeshDict is included
+# so the AMR writers stay untouched. controlDict is omitted: automatic
+# validation radii follow the screen DPI, so that file is not a stable byte
+# lock. Probe-block formatting is checked with fixed coordinates in
+# test_domain_builders.py. 1D and 3D phaseProperties include reactant Esref,
+# so those digests are the post-Esref bytes. Every other digest is unchanged.
 _EXPECTED = {
     "1d_terminate": {
         "0.orig/p": "f63e8be14d6ac7f478138b2352e3670b41deb1aaf0325c6620a798f737f79512",
         "0.orig/U": "bab7939e5a4dda60b467e02468b55e675831473f702d6d45589d04a59e8286cf",
-        "constant/phaseProperties": "641ddcb3a459f3686532e38bed8487745eaba19ac0fb86b411c9deb4ac3c5f75",
+        "constant/phaseProperties": "55b5fb8c917c14be468032396b4b50f092f2b6b182dc9b881765b6103405a993",
         "constant/dynamicMeshDict": "e50bc10470d0e9fff7e9babfb9704fb49e05dce0f27deb6dbe3b34fcef48ddb3",
         "system/fvSchemes": "0130c38d77e7c0a921dfe784e152d77198561fd6889ab6bb28287ea8e7395827",
         "system/fvSolution": "11c5f0f010632f028a727727e4a5cbda9c857e455b94bc63b5fd7bbf857bb430",
@@ -42,7 +43,7 @@ _EXPECTED = {
         "system/fvSolution": "11c5f0f010632f028a727727e4a5cbda9c857e455b94bc63b5fd7bbf857bb430",
     },
     "1d_gauges": {
-        "constant/phaseProperties": "641ddcb3a459f3686532e38bed8487745eaba19ac0fb86b411c9deb4ac3c5f75",
+        "constant/phaseProperties": "55b5fb8c917c14be468032396b4b50f092f2b6b182dc9b881765b6103405a993",
         "system/fvSchemes": "0130c38d77e7c0a921dfe784e152d77198561fd6889ab6bb28287ea8e7395827",
     },
     "2d_jwl": {
@@ -70,7 +71,7 @@ _EXPECTED = {
     },
     "3d_amr": {
         "ggui_probes.json": "9f931141fb2ebe7c7734e9c9507e8db23b177ca61fd18e9bbfcdda26a07eee2b",
-        "constant/phaseProperties": "0e45b0473cd0ca974920b9aecee951223ea2eec3268074a637060a21d32c2e3f",
+        "constant/phaseProperties": "a9a69ac195daf55b2092b3b780b15868aa3de2322e040339cc4136721d746361",
         "constant/dynamicMeshDict": "365c15e30e42365283ec787c9b8fd6b0e9b283f147594243b93781ad33878794",
         "system/fvSchemes": "5c276a825b9ec59d56ee376ff0eaae62cad6800189b24be89724d8055732b760",
         "system/fvSolution": "e43484c66f017eaddee4647d78c025312c61ebd3661d70ae67ff1aa1a41853ee",
@@ -80,18 +81,18 @@ _EXPECTED = {
     },
     "3d_fixed_probes": {
         "0.orig/p": "56135f863ff0a7c6e0c77bf2545f6d4db6ba81d6a94019ee53e1cf6da72e5259",
-        "constant/phaseProperties": "12f9e50000f3088bd63e59a95a0b7b546e8041e9b19ea1160ab39e3b8501cbf4",
+        "constant/phaseProperties": "f539eb6f4cea333ba26537b54cd38d5d25007b1c9abfdac86aaf9e7239234431",
         "constant/dynamicMeshDict": "e50bc10470d0e9fff7e9babfb9704fb49e05dce0f27deb6dbe3b34fcef48ddb3",
         "system/fvSchemes": "5c276a825b9ec59d56ee376ff0eaae62cad6800189b24be89724d8055732b760",
     },
     "3d_custom": {
-        "constant/phaseProperties": "c3df178f6cfc5c9eccfac17f54ff0d41634dfed9115354a4e9d5cdf97b265e6e",
+        "constant/phaseProperties": "a06adff78da192002275d2b864934d288dfce3086f3612385cac2abf811cee0f",
         "0.orig/rho.air": "76e5c40de6627321ae9e15a5c62d0bc0158f2cd171e50a009127b8387b365c1d",
     },
     "3d_reflect": {
         "0.orig/p": "293f6fa57cc85f98eb4ceb74432284818b6c13184bcb02560a706e2d5efed8f6",
         "0.orig/U": "82b75c09cd094a08e5266f58ae23a87e5d95bd82f3d98909509d1bcb8b36e714",
-        "constant/phaseProperties": "12f9e50000f3088bd63e59a95a0b7b546e8041e9b19ea1160ab39e3b8501cbf4",
+        "constant/phaseProperties": "f539eb6f4cea333ba26537b54cd38d5d25007b1c9abfdac86aaf9e7239234431",
     },
 }
 

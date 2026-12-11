@@ -16,9 +16,13 @@ class BirchMurnaghanTests(unittest.TestCase):
         self.assertAlmostEqual(e / 5.466901e6, 1.0, places=3)
         self.assertGreater(e, 4e6)
 
-    def test_reactant_initial_e_is_cv_t_plus_cold_curve(self):
+    def test_reactant_initial_e_cancels_the_cold_curve_at_rho0(self):
         e = jse.reactant_initial_specific_energy(1630.0, 288.0)
-        self.assertAlmostEqual(e, 1400.0 * 288.0 + jse.birch_murnaghan3_cold_energy(1630.0, 1630.0))
+        cold = jse.birch_murnaghan3_cold_energy(1630.0, 1630.0)
+        self.assertAlmostEqual(e, 1400.0 * 288.0, places=4)
+        self.assertGreater(cold, 4.0e6)
+        self.assertAlmostEqual(cold / 5.466901e6, 1.0, places=3)
+        self.assertAlmostEqual(e + cold, 1400.0 * 288.0 + cold, places=4)
 
 
 class InitiationE0Tests(unittest.TestCase):
