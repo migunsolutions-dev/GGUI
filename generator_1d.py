@@ -6,9 +6,15 @@ from typing import Dict, Optional, Tuple
 import ig_source_state as igs
 import jwl_activation_energy as jwl_act
 from base_generator import ALPHA_C4_CHECK_SCRIPT_1D, BaseGenerator
+from domain.boundaries import scalar_boundary_1d, vector_boundary_1d
+from domain.explosives import jwl_eos_1d
+from domain.gauges import gauges_block_1d, probes_block_1d, watchdog_block_1d
+from domain.schemes import fv_schemes_body, fv_solution_body
 from models import (
     BOUNDARY_1D_REFLECT,
     BOUNDARY_1D_TERMINATE,
+    SOURCE_MODEL_IG,
+    SOURCE_MODEL_JWL,
     CaseInputs1D,
     RecommendedParams1D,
     RUN_MODE_REFLECT,
@@ -307,41 +313,13 @@ class Generator1D(BaseGenerator):
         # Write to 0.orig so Allrun's "cp -r 0.orig 0" restores initial conditions (same as 3D flow).
         zero_dir = os.path.join(case_dir, "0.orig")
         rho_air = 1.225
-        patches = ["origin", "outlet", "axis", "outerCone", "wedgeFront", "wedgeBack"]
         right = self._right_boundary(inputs)
 
-        def scalar_bcs(name, val):
-            lines = ["boundaryField", "{"]
-            for pch in patches:
-                if pch.startswith("wedge"):
-                    lines.append(f"    {pch} {{ type wedge; }}")
-                elif pch in ("axis", "outerCone", "origin"):
-                    lines.append(f"    {pch} {{ type symmetry; }}")
-                elif pch == "outlet":
-                    if right != BOUNDARY_1D_REFLECT and name == "p":
-                        lines.append(
-                            f"    {pch} {{ type pressureWaveTransmissive; value uniform {inputs.p_atm}; }}"
-                        )
-                    else:
-                        lines.append(f"    {pch} {{ type zeroGradient; }}")
-                else:
-                    lines.append(f"    {pch} {{ type zeroGradient; }}")
-            lines.append("}\n")
-            return "\n".join(lines)
+        def scalar_bcs(name, _val):
+            return scalar_boundary_1d(name, right, inputs.p_atm)
 
         def vector_bcs():
-            lines = ["boundaryField", "{"]
-            for pch in patches:
-                if pch.startswith("wedge"):
-                    lines.append(f"    {pch} {{ type wedge; }}")
-                elif pch in ("axis", "outerCone", "origin"):
-                    lines.append(f"    {pch} {{ type symmetry; }}")
-                elif pch == "outlet" and right == BOUNDARY_1D_REFLECT:
-                    lines.append(f"    {pch} {{ type slip; }}")
-                else:
-                    lines.append(f"    {pch} {{ type zeroGradient; }}")
-            lines.append("}\n")
-            return "\n".join(lines)
+            return vector_boundary_1d(right)
 
         self._write_text(os.path.join(zero_dir, "p"), self._foam_header("p", "volScalarField", "0") + f"dimensions [1 -1 -2 0 0 0 0]; internalField uniform {inputs.p_atm};\n" + scalar_bcs("p", inputs.p_atm))
         self._write_text(os.path.join(zero_dir, "T"), self._foam_header("T", "volScalarField", "0") + f"dimensions [0 0 0 1 0 0 0]; internalField uniform {inputs.t_atm};\n" + scalar_bcs("T", inputs.t_atm))
@@ -405,62 +383,15 @@ thermodynamics  {{ Cv {state.ambient.cv:.10g}; Hf 0; }}
         self._write_text(os.path.join(const_dir, "turbulenceProperties"), 
                          self._foam_header("turbulenceProperties", "dictionary", "constant") + "simulationType laminar;\n")
 
-        ign_str = f"({ignition_point[0]:.10g} {ignition_point[1]:.10g} {ignition_point[2]:.10g})"
         rho0 = float(rho_charge) if rho_charge is not None else float(mat_props["rho"])
-        act = jwl_act.v2_activation(energy, rho0, material_name=material_name, dimension="1D")
-        
-        pp_content = self._foam_header("phaseProperties", "dictionary", location="constant") + f"""
-phases (c4 air);
-c4
-{{
-    type detonating;
-    reactants
-    {{
-        thermoType {{ transport const; thermo eConst; equationOfState BirchMurnaghan3; }}
-        equationOfState {{ rho0 {rho0:.12g}; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ Cv 1400; Hf 0.0; }}
-    }}
-    products
-    {{
-        thermoType {{ transport const; thermo ePolynomial; equationOfState JWL; }}
-        equationOfState 
-        {{ 
-            rho0 {rho0:.12g}; 
-            A {mat_props['A']}; B {mat_props['B']}; 
-            R1 {mat_props['R1']}; R2 {mat_props['R2']}; omega {mat_props['omega']}; 
-        }}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ CvCoeffs<8> (413.15 2.1538 0 0 0 0 0 0); Sf 0.0; Hf 0.0; }}
-    }}
-    activationModel pressureBased;
-    initiation
-    {{
-        E0 {act.E0_pa:.12g}; 
-        I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;
-        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;
-        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.022;
-        pMin 1000; 
-        useCOM no; 
-        points ({ign_str}); 
-        radius {ignition_radius:.10g}; 
-        vDet 7850;
-    }}
-    residualRho 1e-6; residualAlpha 1e-6;
-}}
-air
-{{
-    type basic;
-    thermoType {{ transport const; thermo eConst; equationOfState idealGas; }}
-    equationOfState {{ gamma 1.4; }}
-    specie {{ molWeight 28.97; }}
-    transport {{ mu 0; Pr 1; }}
-    thermodynamics {{ type eConst; Cv 718; Hf 0; }}
-    residualRho 1e-6; residualAlpha 1e-6;
-}}
-"""
+        pp_content = self._foam_header("phaseProperties", "dictionary", location="constant") + jwl_eos_1d(
+            mat_props,
+            energy,
+            rho0,
+            ignition_point,
+            ignition_radius,
+            material_name=material_name,
+        )
         self._write_text(os.path.join(const_dir, "phaseProperties"), pp_content)
         self._write_text(os.path.join(const_dir, "dynamicMeshDict"), 
                          self._foam_header("dynamicMeshDict", "dictionary", "constant") + "dynamicFvMesh staticFvMesh;\n")
@@ -521,7 +452,6 @@ air
         self._write_text(os.path.join(sys_dir, "blockMeshDict"), "\n".join(mesh))
 
         # Visualization probes plus exact automatic Validation radii.
-        probe_points = []
         p_r_start, p_r_end = r_min, min(target_radius, r_max_val - 1e-7)
         if p_r_end <= p_r_start:
             p_r_end = p_r_start + dx
@@ -540,40 +470,22 @@ air
             r_lo=r_min + 1e-7,
             r_hi=p_r_end - 1e-7,
         )
+        probe_locations = []
         for r_i in merged:
-            v = vtx_spherical(r_i, theta_mid, 0.0)
-            probe_points.append(f"            ({v[0]:.12g} {v[1]:.12g} {v[2]:.12g})")
+            probe_locations.append(vtx_spherical(r_i, theta_mid, 0.0))
 
-        fv_sol = self._foam_header("fvSolution", "dictionary", "system") + r"""
-solvers { "(rho|rhoU|rhoE|alpha|.*)" { solver diagonal; } p { solver PCG; preconditioner DIC; tolerance 1e-5; relTol 0.05; } }
-PIMPLE { nCorrectors 3; nNonOrthogonalCorrectors 0; }
-"""
+        # No alpha.c4 and no lambda.c4 exist on the single-phase path, so their
+        # scheme entries are dropped. `divSchemes { default none; }` alone is
+        # accepted: the confirmation run completed with no unresolved-scheme error,
+        # because the single-phase system takes all its fluxes from fluxScheme.
+        source_model = SOURCE_MODEL_IG if ig_state is not None else SOURCE_MODEL_JWL
+        fv_sol = self._foam_header("fvSolution", "dictionary", "system") + fv_solution_body(
+            "1D", source_model
+        )
         self._write_text(os.path.join(sys_dir, "fvSolution"), fv_sol)
-
-        if ig_state is not None:
-            # No alpha.c4 and no lambda.c4 exist on the single-phase path, so their
-            # scheme entries are dropped. `divSchemes { default none; }` alone is
-            # accepted: the confirmation run completed with no unresolved-scheme error,
-            # because the single-phase system takes all its fluxes from fluxScheme.
-            fv_sch = self._foam_header("fvSchemes", "dictionary", "system") + r"""
-fluxScheme      Tadmor;
-ddtSchemes      { default Euler; timeIntegrator RK2SSP; }
-gradSchemes     { default cellMDLimited leastSquares 1.0; }
-divSchemes      { default none; }
-laplacianSchemes { default Gauss linear corrected; }
-interpolationSchemes { default linear; "reconstruct(rho)" vanLeer; "reconstruct(U)" vanLeer; "reconstruct(e)" vanLeer; "reconstruct(p)" vanLeer; "reconstruct(T)" vanLeer; "reconstruct(speedOfSound)" vanLeer; }
-snGradSchemes   { default corrected; }
-"""
-        else:
-            fv_sch = self._foam_header("fvSchemes", "dictionary", "system") + r"""
-fluxScheme      Tadmor;
-ddtSchemes      { default Euler; timeIntegrator RK2SSP; }
-gradSchemes     { default cellMDLimited leastSquares 1.0; }
-divSchemes      { default none; div(alphaRhoPhi.c4,lambda.c4) Gauss linear; }
-laplacianSchemes { default Gauss linear corrected; }
-interpolationSchemes { default linear; "reconstruct(alpha.c4)" vanLeer; "reconstruct(rho)" vanLeer; "reconstruct(U)" vanLeer; "reconstruct(e)" vanLeer; "reconstruct(p)" vanLeer; "reconstruct(T)" vanLeer; "reconstruct(speedOfSound)" vanLeer; }
-snGradSchemes   { default corrected; }
-"""
+        fv_sch = self._foam_header("fvSchemes", "dictionary", "system") + fv_schemes_body(
+            "1D", source_model
+        )
         self._write_text(os.path.join(sys_dir, "fvSchemes"), fv_sch)
 
         if ig_state is not None:
@@ -614,25 +526,12 @@ regions ( sphereToCell {{ centre (0 0 0); radius {float(charge_radius):.10g}; fi
             dynamic_pressure=bool(getattr(inputs, "enable_dynamic_pressure", False)),
             peaks=False,
         )
-        gauges_block = ""
-        user_gauges = tuple(getattr(inputs, "gauge_locations", ()) or ())
-        if user_gauges:
-            gauge_pts = []
-            for radius, _label in user_gauges:
-                r_i = max(r_min + 1e-7, min(float(radius), r_max_val - 1e-7))
-                v = vtx_spherical(r_i, theta_mid, 0.0)
-                gauge_pts.append(f"            ({v[0]:.6g} {v[1]:.6g} {v[2]:.6g})")
-            gauges_block = f"""
-    gauges1d
-    {{
-        type            probes;
-        libs            ("libfieldFunctionObjects.so");
-        fields          ({fields_txt});
-        writeControl    timeStep;
-        writeInterval   {probe_steps};
-        probeLocations  ( {os.linesep.join(gauge_pts)} );
-    }}
-"""
+        gauge_locations = []
+        for radius, _label in tuple(getattr(inputs, "gauge_locations", ()) or ()):
+            r_i = max(r_min + 1e-7, min(float(radius), r_max_val - 1e-7))
+            gauge_locations.append(vtx_spherical(r_i, theta_mid, 0.0))
+        gauges_block = gauges_block_1d(gauge_locations, fields_txt, probe_steps)
+        probes_block = probes_block_1d(probe_locations, fields_txt, probe_steps)
 
         watchdog_path = os.path.join(case_dir, ".watchdog_target_radius")
         stop_radius = max(
@@ -640,20 +539,7 @@ regions ( sphereToCell {{ centre (0 0 0); radius {float(charge_radius):.10g}; fi
             min(self.resolved_stop_radius_m(inputs), r_max_val - 1e-7),
         )
         watchdog_mid = vtx_spherical(stop_radius, theta_mid, 0.0)
-        watchdog_point = (
-            f"            ({watchdog_mid[0]:.6g} {watchdog_mid[1]:.6g} {watchdog_mid[2]:.6g})"
-        )
-        watchdog_block = f"""
-    watchdog_probe
-    {{
-        type            probes;
-        libs            ("libfieldFunctionObjects.so");
-        fields          (p);
-        writeControl    timeStep;
-        writeInterval   1;
-        probeLocations  ( {watchdog_point} );
-    }}
-"""
+        watchdog_block = watchdog_block_1d(watchdog_mid)
         try:
             with open(watchdog_path, "w", encoding="utf-8") as f:
                 f.write(f"{stop_radius:.6g}\n")
@@ -684,16 +570,7 @@ OptimisationSwitches
 }}
 functions
 {{
-{extras}    probes1d
-    {{
-        type            probes;
-        libs            ("libfieldFunctionObjects.so");
-        fields          ({fields_txt});
-        writeControl    timeStep;
-        writeInterval   {probe_steps};
-        probeLocations  ( {os.linesep.join(probe_points)} );
-    }}
-{gauges_block}{watchdog_block}}}
+{extras}{probes_block}{gauges_block}{watchdog_block}}}
 """
         self._write_text(os.path.join(sys_dir, "controlDict"), cd)
         self._write_text(os.path.join(sys_dir, "decomposeParDict"), self._foam_header("decomposeParDict", "dictionary") + "numberOfSubdomains 1; method scotch;")

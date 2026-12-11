@@ -10,7 +10,6 @@ from dataclasses import asdict
 from typing import Dict
 
 from axisymmetric_2d import (
-    BOUNDARY_OPEN,
     DIRECT_SOURCE,
     DYNAMIC_MESH,
     validate_case_inputs_2d,
@@ -18,10 +17,13 @@ from axisymmetric_2d import (
 from atmosphere import ambient_state
 from base_generator import ALPHA_C4_CHECK_SCRIPT, BaseGenerator
 from charge_capture import CAPTURE_CELL_SAFETY, auto_charge_capture_radius_m
-from bm3_reactant_energy import reactant_esref
 import jwl_activation_energy as jwl_act
-from material_catalog import jwl_parameters
+from domain.boundaries import scalar_boundary_2d, vector_boundary_2d
+from domain.explosives import jwl_eos_2d
+from domain.gauges import probes_block_2d
+from domain.schemes import fv_schemes_body, fv_solution_body
 from material_validation import validate_required_values
+from models import SOURCE_MODEL_IG, SOURCE_MODEL_JWL
 from models_2d import CaseInputs2D, HOB_SOURCE_USER_TARGET, written_end_time_s
 from output_options import REMAP_2D_FILENAME, extra_function_objects
 from path_utils import win_to_wsl_path
@@ -235,49 +237,21 @@ mergePatchPairs ();
 
     @staticmethod
     def _scalar_boundary(name: str, internal: float, inputs: CaseInputs2D) -> str:
-        presets = {
-            "ground": inputs.bottom_boundary,
-            "outerRadius": inputs.outer_boundary,
-            "top": inputs.top_boundary,
-        }
-        lines = ["boundaryField", "{"]
-        for patch, preset in presets.items():
-            if preset == BOUNDARY_OPEN and name == "p":
-                lines.append(
-                    f"    {patch} {{ type pressureWaveTransmissive; value uniform {internal:.12g}; }}"
-                )
-            else:
-                lines.append(f"    {patch} {{ type zeroGradient; }}")
-        lines.extend(
-            (
-                "    wedge0 { type wedge; }",
-                "    wedge1 { type wedge; }",
-                "    defaultFaces { type empty; }",
-                "}\n",
-            )
+        return scalar_boundary_2d(
+            name,
+            internal,
+            inputs.bottom_boundary,
+            inputs.outer_boundary,
+            inputs.top_boundary,
         )
-        return "\n".join(lines)
 
     @staticmethod
     def _vector_boundary(inputs: CaseInputs2D) -> str:
-        presets = {
-            "ground": inputs.bottom_boundary,
-            "outerRadius": inputs.outer_boundary,
-            "top": inputs.top_boundary,
-        }
-        lines = ["boundaryField", "{"]
-        for patch, preset in presets.items():
-            bc = "slip" if preset != BOUNDARY_OPEN else "zeroGradient"
-            lines.append(f"    {patch} {{ type {bc}; }}")
-        lines.extend(
-            (
-                "    wedge0 { type wedge; }",
-                "    wedge1 { type wedge; }",
-                "    defaultFaces { type empty; }",
-                "}\n",
-            )
+        return vector_boundary_2d(
+            inputs.bottom_boundary,
+            inputs.outer_boundary,
+            inputs.top_boundary,
         )
-        return "\n".join(lines)
 
     def _write_initial_fields(self, case_dir: str, inputs: CaseInputs2D) -> None:
         zero = os.path.join(case_dir, "0.orig")
@@ -338,70 +312,22 @@ thermodynamics  {{ Cv {state.cv:.10g}; Hf 0; }}
             inputs,
             undefined_keys=getattr(inputs, "undefined_keys", ()) or (),
         ).raise_if_invalid()
-        j = jwl_parameters(inputs.material_name, inputs.material_props)
-        cv = j["CvCoeffs"]
-        act = jwl_act.v2_activation(
-            float(inputs.energy_j_per_kg),
-            float(inputs.rho_charge),
-            material_name=str(inputs.material_name or ""),
-            dimension="2D",
-        )
         remap = inputs.initialization_source != DIRECT_SOURCE
         # Cancel only BirchMurnaghan3::E(rho0). Cv*T stays. See bm3_reactant_energy.
-        esref = reactant_esref(float(inputs.rho_charge))
         # A wedge centre-of-mass is off the axis. useCOM would light a ring,
         # not the charge centre. The detonation point stays on the axis.
-        use_com = "no"
         point_y = inputs.height_of_burst if remap else inputs.detonation_height
-        points = f"        points ((0 {point_y:.12g} 0));\n"
-        content = self._foam_header("phaseProperties", "dictionary", "constant") + f"""
-phases (c4 air);
-c4
-{{
-    type detonating;
-    reactants
-    {{
-        thermoType {{ transport const; thermo eConst; equationOfState BirchMurnaghan3; }}
-        equationOfState {{ rho0 {inputs.rho_charge:.12g}; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ Cv 1400; Hf 0.0; Esref {esref:.12g}; }}
-    }}
-    products
-    {{
-        thermoType {{ transport const; thermo ePolynomial; equationOfState JWL; }}
-        equationOfState {{ rho0 {inputs.rho_charge:.12g}; A {j['A']:.12g}; B {j['B']:.12g}; R1 {j['R1']}; R2 {j['R2']}; omega {j['omega']}; }}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ CvCoeffs<8> ({cv[0]} {cv[1]} 0 0 0 0 0 0); Sf 0.0; Hf 0.0; }}
-    }}
-    activationModel {'none' if remap else 'pressureBased'};
-    initiation
-    {{
-        E0 {act.E0_pa:.12g};
-        I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;
-        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;
-        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.022;
-        pMin {inputs.p_atm:.12g};
-        useCOM {use_com};
-{points}        radius {max(0.01, 3.0 * inputs.cell_size / (2 ** max(0, inputs.dyn_refine_max))):.12g};
-        vDet 7850;
-    }}
-    residualRho 1e-6;
-    residualAlpha 1e-6;
-}}
-air
-{{
-    type basic;
-    thermoType {{ transport const; thermo eConst; equationOfState idealGas; }}
-    equationOfState {{ gamma 1.4; }}
-    specie {{ molWeight 28.97; }}
-    transport {{ mu 0; Pr 1; }}
-    thermodynamics {{ type eConst; Cv 718; Hf 0; }}
-    residualRho 1e-6;
-    residualAlpha 1e-6;
-}}
-"""
+        content = self._foam_header("phaseProperties", "dictionary", "constant") + jwl_eos_2d(
+            material_name=inputs.material_name,
+            material_props=inputs.material_props,
+            rho_charge=inputs.rho_charge,
+            energy_j_per_kg=inputs.energy_j_per_kg,
+            p_atm=inputs.p_atm,
+            remap=remap,
+            point_y=point_y,
+            cell_size=inputs.cell_size,
+            dyn_refine_max=inputs.dyn_refine_max,
+        )
         const = os.path.join(case_dir, "constant")
         self._write_text(os.path.join(const, "phaseProperties"), content)
         self._write_text(
@@ -555,55 +481,14 @@ regions ({regions});
 
     def _write_system_files(self, case_dir: str, inputs: CaseInputs2D) -> None:
         system = os.path.join(case_dir, "system")
-        fv_solution = self._foam_header("fvSolution", "dictionary", "system") + r"""
-solvers
-{
-    "(rho|rhoU|rhoE|alpha|.*)" { solver diagonal; }
-    p { solver PCG; preconditioner DIC; tolerance 1e-5; relTol 0.05; }
-}
-PIMPLE { nCorrectors 3; nNonOrthogonalCorrectors 0; }
-"""
         ideal = self._single_phase_ideal_gas(inputs)
-        if ideal:
-            fv_body = r"""
-fluxScheme Tadmor;
-ddtSchemes { default Euler; timeIntegrator Euler; }
-gradSchemes { default cellMDLimited leastSquares 1.0; }
-divSchemes { default none; }
-laplacianSchemes { default Gauss linear corrected; }
-interpolationSchemes
-{
-    default linear;
-    "reconstruct(rho)" vanLeer;
-    "reconstruct(U)" vanLeer;
-    "reconstruct(e)" vanLeer;
-    "reconstruct(p)" vanLeer;
-    "reconstruct(T)" vanLeer;
-    "reconstruct(speedOfSound)" vanLeer;
-}
-snGradSchemes { default corrected; }
-"""
-        else:
-            fv_body = r"""
-fluxScheme Tadmor;
-ddtSchemes { default Euler; timeIntegrator Euler; }
-gradSchemes { default cellMDLimited leastSquares 1.0; }
-divSchemes { default none; div(alphaRhoPhi.c4,lambda.c4) Gauss linear; }
-laplacianSchemes { default Gauss linear corrected; }
-interpolationSchemes
-{
-    default linear;
-    "reconstruct(alpha.c4)" vanLeer;
-    "reconstruct(rho)" vanLeer;
-    "reconstruct(U)" vanLeer;
-    "reconstruct(e)" vanLeer;
-    "reconstruct(p)" vanLeer;
-    "reconstruct(T)" vanLeer;
-    "reconstruct(speedOfSound)" vanLeer;
-}
-snGradSchemes { default corrected; }
-"""
-        fv_schemes = self._foam_header("fvSchemes", "dictionary", "system") + fv_body
+        source_model = SOURCE_MODEL_IG if ideal else SOURCE_MODEL_JWL
+        fv_solution = self._foam_header("fvSolution", "dictionary", "system") + fv_solution_body(
+            "2D", source_model
+        )
+        fv_schemes = self._foam_header("fvSchemes", "dictionary", "system") + fv_schemes_body(
+            "2D", source_model
+        )
         self._write_text(os.path.join(system, "fvSolution"), fv_solution)
         self._write_text(os.path.join(system, "fvSchemes"), fv_schemes)
 
@@ -613,11 +498,6 @@ snGradSchemes { default corrected; }
             if write_control == "adjustableRunTime"
             else inputs.write_interval_steps
         )
-        probes = []
-        for probe in inputs.probes:
-            probes.append(
-                f"            ({probe.radius:.12g} {probe.height:.12g} 0)"
-            )
         # Pressure histories only. Probe-driven refinement is the separate
         # dynamicMeshDict Switch ``refineProbes`` (errorEstimator), which marks
         # cells at existing ``probes`` / ``blastProbes`` function-object locations.
@@ -705,22 +585,10 @@ snGradSchemes { default corrected; }
         writeControl    onEnd;
     }}
 """
-        probes_block = ""
-        if probes:
-            probes_block = f"""
-    probes2d
-    {{
-        type probes;
-        libs ("libfieldFunctionObjects.so");
-        fields ({' '.join(probe_fields)});
-        writeControl timeStep;
-        writeInterval 1;
-        probeLocations
-        (
-{os.linesep.join(probes)}
-        );
-    }}
-"""
+        probes_block = probes_block_2d(
+            [(probe.radius, probe.height) for probe in inputs.probes],
+            probe_fields,
+        )
         watchdog_block = self._write_outer_radius_stop(case_dir, inputs)
         validation_block = ""
         if val_plan.points:

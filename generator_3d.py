@@ -21,8 +21,11 @@ from initialization_plan import (
 )
 from mesh_domain import align_domain_to_cell_size
 import jwl_activation_energy as jwl_act
-from material_catalog import jwl_parameters
-from models import CaseInputs3D
+from domain.boundaries import boundary_block_3d
+from domain.explosives import jwl_eos_3d
+from domain.gauges import probes_block_3d
+from domain.schemes import fv_schemes_body, fv_solution_body
+from models import SOURCE_MODEL_JWL, CaseInputs3D
 from output_options import extra_function_objects, obstacle_monitor_block, section_plane_point, surfaces_vtk_block
 from path_utils import win_to_wsl_path
 from remap_snapshot_1d import resolve_remap_source
@@ -2140,26 +2143,12 @@ p { boundaryField { internalPatch { type internal; } "obs.*" { type zeroGradient
         obstacle_patch_names = obstacle_patch_names or []
 
         def get_boundary_block(val_str: str, is_vector: bool = False) -> str:
-            lines = ["boundaryField", "{"]
-            default_bounds = {k: "Transmitting" for k in ["minX", "maxX", "minY", "maxY", "minZ", "maxZ"]}
-            user_bounds = {**default_bounds, **inputs.boundaries}
-            for face_name, b_type in user_bounds.items():
-                lines.append(f"    {face_name}")
-                lines.append("    {")
-                if b_type == "Reflecting":
-                    lines.append("        type            slip;" if is_vector else "        type            zeroGradient;")
-                else:
-                    lines.append("        type            inletOutlet;")
-                    lines.append(f"        inletValue      uniform {val_str};")
-                    lines.append(f"        value           uniform {val_str};")
-                lines.append("    }")
-            for patch_name in obstacle_patch_names:
-                lines.append(f"    {patch_name}")
-                lines.append("    {")
-                lines.append("        type            slip;" if is_vector else "        type            zeroGradient;")
-                lines.append("    }")
-            lines.append("}")
-            return "\n".join(lines)
+            return boundary_block_3d(
+                val_str,
+                is_vector=is_vector,
+                boundaries=inputs.boundaries,
+                obstacle_patch_names=obstacle_patch_names,
+            )
 
         def write_field(filename: str, object_name: str, cls: str, dim: str, val: Any) -> None:
             bc_text = get_boundary_block(str(val), is_vector=False)
@@ -2271,22 +2260,11 @@ dumpLevel      true;
         if init_pt is None or (isinstance(init_pt, (list, tuple)) and len(init_pt) < 3):
             init_pt = inputs.charge_center
         # Canonical material catalog shared with dimensional workflows.
-        # Density/energy completeness is enforced here; jwl_parameters validates
-        # JWL-specific Custom keys only (see material_catalog responsibility split).
+        # Density/energy completeness is enforced here. jwl_parameters validates
+        # JWL-specific Custom keys inside the phaseProperties builder.
         from material_validation import validate_required_values
 
         validate_required_values(inputs).raise_if_invalid()
-        j = jwl_parameters(inputs.material_name, getattr(inputs, "material_props", None))
-        eos = f"equationOfState {{ rho0 {inputs.rho_charge}; A {j['A']:.4g}; B {j['B']:.4g}; R1 {j['R1']}; R2 {j['R2']}; omega {j['omega']}; }}"
-        cv_coeffs = j.get("CvCoeffs", (413.15, 2.1538))
-        thermo = f"thermodynamics {{ CvCoeffs<8> ({cv_coeffs[0]} {cv_coeffs[1]} 0 0 0 0 0 0); Sf 0.0; Hf 0.0; }}"
-        act = jwl_act.v2_activation(
-            float(inputs.energy_j_per_kg),
-            float(inputs.rho_charge),
-            material_name=str(inputs.material_name or ""),
-            dimension="3D",
-        )
-        e0_val = act.E0_pa
 
         remap_enabled = getattr(inputs, "remap_enabled", False)
         R_charge = dims.get("radius", 0.05)
@@ -2325,64 +2303,34 @@ dumpLevel      true;
             ox = max(min_x + margin, min(max_x - margin, ox))
             oy = max(min_y + margin, min(max_y - margin, oy))
             oz = max(min_z + margin, min(max_z - margin, oz))
-        if use_com:
-            initiation_block = f"""        useCOM yes;
-        radius {ign_radius:.6g};
-        vDet 7850;"""
-        else:
-            initiation_block = f"""        useCOM no;
-        points (({ox:.6g} {oy:.6g} {oz:.6g}));
-        radius {ign_radius:.6g};
-        vDet 7850;"""
         self._last_initiation_radius_effective = ign_radius
         self._last_initiation_radius_requested = user_ign
 
-        pp_content = self._foam_header("phaseProperties", "dictionary", location="constant") + f"""
-phases (c4 air);
-c4
-{{
-    type detonating;
-    reactants
-    {{
-        thermoType {{ transport const; thermo eConst; equationOfState BirchMurnaghan3; }}
-        equationOfState {{ rho0 {inputs.rho_charge}; Gamma 0.25; pRef 101298; K0 8.04e9; K0Prime 7.97; }}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        thermodynamics {{ Cv 1400; Hf 0.0; }}
-    }}
-    products
-    {{
-        thermoType {{ transport const; thermo {getattr(inputs, "thermo_model", None) or "ePolynomial"}; equationOfState {getattr(inputs, "eos_model", None) or "JWL"}; }}
-        {eos}
-        specie {{ molWeight 55.0; }}
-        transport {{ mu 0; Pr 1; }}
-        {thermo}
-    }}
-    activationModel {"none" if remap_enabled else (getattr(inputs, "activation_model_ui", None) or "pressureBased")};
-    initiation
-    {{
-        E0 {e0_val:.12g}; I 4.0e6; a 0.0367; b 0.667; x 7.0; maxLambdaI 0.022;
-        G1 1.4997e-7; c 0.667; d 0.33; y 2.0; minLambda1 0.022;
-        G2 0.0; e 0.667; f 0.667; z 3.0; minLambda2 0.022;
-        pMin {inputs.p_atm};
-{initiation_block}
-    }}
-    residualRho 1e-6; residualAlpha 1e-6;
-}}
-air
-{{
-    type basic;
-    thermoType {{ transport const; thermo {getattr(inputs, "thermo_model_air", None) or "eConst"}; equationOfState idealGas; }}
-    equationOfState {{ gamma 1.4; }}
-    specie {{ molWeight 28.97; }}
-    transport {{ mu 0; Pr 1; }}
-    thermodynamics {{ type {getattr(inputs, "thermo_model_air", None) or "eConst"}; Cv 718; Hf 0; }}
-    residualRho 1e-6; residualAlpha 1e-6;
-}}
-"""
+        pp_content = self._foam_header("phaseProperties", "dictionary", location="constant") + jwl_eos_3d(
+            material_name=inputs.material_name,
+            material_props=getattr(inputs, "material_props", None),
+            rho_charge=inputs.rho_charge,
+            energy_j_per_kg=inputs.energy_j_per_kg,
+            p_atm=inputs.p_atm,
+            remap_enabled=remap_enabled,
+            use_com=use_com,
+            point=(ox, oy, oz),
+            ign_radius=ign_radius,
+            thermo_model=getattr(inputs, "thermo_model", None),
+            eos_model=getattr(inputs, "eos_model", None),
+            activation_model_ui=getattr(inputs, "activation_model_ui", None),
+            thermo_model_air=getattr(inputs, "thermo_model_air", None),
+        )
         self._write_text(os.path.join(const_dir, "phaseProperties"), pp_content)
         jwl_act.write_jwl_energy_audit(
-            case_dir, act, mass_kg=float(inputs.mass_kg)
+            case_dir,
+            jwl_act.v2_activation(
+                float(inputs.energy_j_per_kg),
+                float(inputs.rho_charge),
+                material_name=str(inputs.material_name or ""),
+                dimension="3D",
+            ),
+            mass_kg=float(inputs.mass_kg),
         )
 
     def _build_set_fields_dict_3d(
@@ -3945,24 +3893,6 @@ if __name__ == "__main__":
                     probe_pts.append(extra)
         probe_pts = tuple(probe_pts)
         amr_mesh = getattr(inputs, "enable_dyn_refine", None) is True
-        if amr_mesh and probe_pts:
-            import json
-            with open(os.path.join(case_dir, "ggui_probes.json"), "w", encoding="utf-8") as handle:
-                json.dump(
-                    {
-                        "probeLocations": [list(pt) for pt in probe_pts],
-                        "reason": (
-                            "3D AMR does not run the probes function object. "
-                            "probes::updateMesh builds a cell tree during unrefine and the "
-                            "installed solver aborts there. The points are sampled from the "
-                            "written pressure field after the run."
-                        ),
-                    },
-                    handle,
-                    indent=2,
-                )
-                handle.write("\n")
-            probe_pts = ()
         probe_fields = tuple(getattr(inputs, "probe_fields", ("p",)) or ("p",))
         if "p" not in probe_fields:
             probe_fields = ("p",) + probe_fields
@@ -3976,23 +3906,14 @@ if __name__ == "__main__":
             dynamic_pressure=want_dyn,
             peaks=peaks and not amr_mesh,
         )
-        probes_block = ""
-        if probe_pts:
-            loc_lines = "\n".join(
-                f"            ({float(pt[0]):.10g} {float(pt[1]):.10g} {float(pt[2]):.10g})"
-                for pt in probe_pts
-            )
-            probes_block = (
-                "    probes3d\n    {\n"
-                "        type            probes;\n"
-                '        libs            ("libfieldFunctionObjects.so");\n'
-                f"        fields          ({' '.join(probe_fields)});\n"
-                "        writeControl    timeStep;\n"
-                "        writeInterval   1;\n"
-                "        probeLocations\n        (\n"
-                f"{loc_lines}\n"
-                "        );\n    }\n"
-            )
+        probes_block, probe_record = probes_block_3d(
+            probe_pts, probe_fields, amr=amr_mesh
+        )
+        if probe_record is not None:
+            import json
+            with open(os.path.join(case_dir, "ggui_probes.json"), "w", encoding="utf-8") as handle:
+                json.dump(probe_record, handle, indent=2)
+                handle.write("\n")
         surfaces_block = ""
         if (
             bool(getattr(inputs, "write_surfaces", True))
@@ -4060,20 +3981,16 @@ if __name__ == "__main__":
         ]
         self._write_text(os.path.join(sys_dir, "controlDict"), "\n".join(cd_lines))
 
-        self._write_text(os.path.join(sys_dir, "fvSolution"),
-                self._foam_header("fvSolution", "dictionary", "system") + """
-solvers { "(rho|rhoU|rhoE|alpha|.*)" { solver diagonal; } }
-""")
-        self._write_text(os.path.join(sys_dir, "fvSchemes"),
-                self._foam_header("fvSchemes", "dictionary", "system") + """
-fluxScheme Kurganov;
-ddtSchemes { default Euler; timeIntegrator RK2SSP 3; }
-gradSchemes { default cellMDLimited leastSquares 1.0; }
-divSchemes { default none; div(alphaRhoPhi.c4,lambda.c4) Riemann; }
-laplacianSchemes { default Gauss linear corrected; }
-interpolationSchemes { default linear; reconstruct(alpha) quadraticMUSCL Minmod; reconstruct(rho) quadraticMUSCL Minmod; reconstruct(U) quadraticMUSCL Minmod; reconstruct(e) quadraticMUSCL Minmod; reconstruct(p) quadraticMUSCL Minmod; reconstruct(speedOfSound) quadraticMUSCL Minmod; reconstruct(lambda.c4) quadraticMUSCL Minmod; }
-snGradSchemes { default corrected; }
-""")
+        self._write_text(
+            os.path.join(sys_dir, "fvSolution"),
+            self._foam_header("fvSolution", "dictionary", "system")
+            + fv_solution_body("3D", SOURCE_MODEL_JWL),
+        )
+        self._write_text(
+            os.path.join(sys_dir, "fvSchemes"),
+            self._foam_header("fvSchemes", "dictionary", "system")
+            + fv_schemes_body("3D", SOURCE_MODEL_JWL),
+        )
         
         n_cores = max(1, inputs.cores)
         method = getattr(inputs, "decomposition_method", None) or "scotch"
