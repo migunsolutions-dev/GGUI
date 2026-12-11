@@ -39,6 +39,42 @@ import startup_mesh_metadata as smm
 from test_3d_correctness import case as _minimal_3d
 
 
+def _top_level_functions(source: str) -> dict[str, ast.FunctionDef]:
+    tree = ast.parse(source)
+    return {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+    }
+
+
+def _jwl_parameter_call_owners(source: str) -> tuple[str, ...]:
+    """Top-level function names that contain a ``jwl_parameters(`` call, in order."""
+    spans = {
+        name: (node.lineno, node.end_lineno)
+        for name, node in _top_level_functions(source).items()
+        if node.end_lineno is not None
+    }
+    owners: list[str] = []
+    for lineno, line in enumerate(source.splitlines(), 1):
+        if "jwl_parameters(" not in line:
+            continue
+        owner = next(
+            (name for name, (start, end) in spans.items() if start <= lineno <= end),
+            "",
+        )
+        owners.append(owner)
+    return tuple(owners)
+
+
+def _function_source(source: str, name: str) -> str:
+    node = _top_level_functions(source)[name]
+    segment = ast.get_source_segment(source, node)
+    if segment is None:
+        raise AssertionError(f"missing source for {name}")
+    return segment
+
+
 class MaterialResponsibilityTests(unittest.TestCase):
     def test_jwl_keys_exclude_rho(self):
         self.assertNotIn("rho", REQUIRED_CUSTOM_JWL_KEYS)
@@ -70,16 +106,51 @@ class MaterialResponsibilityTests(unittest.TestCase):
         self.assertTrue(any("rho" in i.message for i in issues))
 
     def test_generator_callers_cannot_skip_required_values(self):
-        """Direct jwl_parameters callers in generators are preceded by validate_required_values."""
+        """validate_required_values precedes every jwl_parameters( on the generator path.
+
+        The catalog calls live in domain/explosives.py. Generators reach them
+        only through those builders, and each builder call is preceded by
+        validate_required_values(.
+        """
         root = Path(__file__).resolve().parent
-        for rel in ("generator_2d.py", "generator_3d.py"):
-            text = (root / rel).read_text(encoding="utf-8")
-            self.assertIn("validate_required_values", text)
-            self.assertIn("jwl_parameters(", text)
-            # Last validate_required_values before the jwl_parameters call site.
-            jwl_at = text.index("jwl_parameters(")
-            validate_at = text.rfind("validate_required_values", 0, jwl_at)
-            self.assertGreaterEqual(validate_at, 0, rel)
+        explosives = (root / "domain" / "explosives.py").read_text(encoding="utf-8")
+        owners = _jwl_parameter_call_owners(explosives)
+        self.assertEqual(explosives.count("jwl_parameters("), len(owners))
+        self.assertEqual(owners, ("jwl_eos_2d", "jwl_eos_3d"))
+
+        callers = {
+            "jwl_eos_2d": "generator_2d.py",
+            "jwl_eos_3d": "generator_3d.py",
+        }
+        seen: list[str] = []
+        for path in sorted(root.glob("generator_*.py")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("jwl_parameters(", text, path.name)
+            for builder, rel in callers.items():
+                needle = builder + "("
+                start = 0
+                found = False
+                while True:
+                    call_at = text.find(needle, start)
+                    if call_at < 0:
+                        break
+                    found = True
+                    self.assertEqual(path.name, rel, builder)
+                    # Call, not the import: validation must run before the builder
+                    # that invokes jwl_parameters(.
+                    validate_at = text.rfind("validate_required_values(", 0, call_at)
+                    self.assertGreaterEqual(validate_at, 0, f"{path.name} {builder}")
+                    # Same order check as before the move, across the call:
+                    # validation in the generator, then jwl_parameters( in the builder.
+                    combined = text[:call_at] + _function_source(explosives, builder)
+                    jwl_at = combined.index("jwl_parameters(")
+                    precede = combined.rfind("validate_required_values(", 0, jwl_at)
+                    self.assertGreaterEqual(precede, 0, f"{path.name} {builder}")
+                    seen.append(builder)
+                    start = call_at + len(needle)
+                if path.name == rel:
+                    self.assertTrue(found, rel)
+        self.assertCountEqual(seen, callers)
 
     def test_incomplete_custom_blocked_before_generation(self):
         inputs = replace(

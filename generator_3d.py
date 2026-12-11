@@ -3911,7 +3911,14 @@ if __name__ == "__main__":
         )
         if probe_record is not None:
             import json
-            with open(os.path.join(case_dir, "ggui_probes.json"), "w", encoding="utf-8") as handle:
+            # LF only. Windows text mode would otherwise write CRLF and change
+            # the case bytes that OpenFOAM/WSL2 and Linux keep as "\n".
+            with open(
+                os.path.join(case_dir, "ggui_probes.json"),
+                "w",
+                encoding="utf-8",
+                newline="\n",
+            ) as handle:
                 json.dump(probe_record, handle, indent=2)
                 handle.write("\n")
         surfaces_block = ""
