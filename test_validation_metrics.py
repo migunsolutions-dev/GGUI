@@ -9,6 +9,7 @@ from validation.current_run import (
     SOURCE_MANUAL,
     RunSnapshot,
     case_dir_for_dim,
+    idle_live_dimension,
     primary_case_dir,
     reset_to_current,
     with_manual_case,
@@ -75,6 +76,30 @@ class CurrentRunResolverTests(unittest.TestCase):
         empty = RunSnapshot()
         self.assertIsNone(case_dir_for_dim(empty, "1d"))
         self.assertIsNone(primary_case_dir(empty))
+
+    def test_idle_current_run_stays_on_the_run_that_finished(self):
+        self.assertEqual(
+            idle_live_dimension("3D", has_1d=True, has_2d=True, has_3d=True),
+            "3d",
+        )
+        self.assertEqual(
+            idle_live_dimension("1D", has_1d=True, has_2d=True, has_3d=False),
+            "1d",
+        )
+        self.assertEqual(
+            idle_live_dimension(None, has_1d=True, has_2d=True, has_3d=True),
+            "2d",
+        )
+        self.assertEqual(
+            idle_live_dimension("3D", has_1d=False, has_2d=True, has_3d=False),
+            "2d",
+        )
+
+    def test_primary_case_follows_the_live_dimension(self):
+        snap = RunSnapshot(live_mode="3d", case_2d=r"C:\case2d", case_3d=r"C:\case3d")
+        self.assertEqual(primary_case_dir(snap), r"C:\case3d")
+        idle = RunSnapshot(case_2d=r"C:\case2d", case_3d=r"C:\case3d")
+        self.assertEqual(primary_case_dir(idle), r"C:\case2d")
 
     def test_manual_does_not_scan(self):
         snap = RunSnapshot(source=SOURCE_CURRENT, case_2d=r"C:\current")

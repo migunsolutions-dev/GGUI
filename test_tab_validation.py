@@ -610,6 +610,37 @@ class TabValidationTests(unittest.TestCase):
         self.assertEqual(tab.table.item(0, 5).text(), "N/A")
         self.assertIn("surface/orientation", tab.lbl_status.text())
 
+    def test_conwep_auto_point_follows_the_checked_dimension(self):
+        from types import SimpleNamespace
+
+        tab = self._tab(
+            RunSnapshot(
+                mass_kg=1.0,
+                case_1d="c1",
+                case_2d="c2",
+                domain_radius_1d=1.0,
+                domain_radius_2d=1.0,
+            )
+        )
+        plan_1d = SimpleNamespace(
+            dim="1d",
+            points=(SimpleNamespace(point_id="FROM-1D", range_m=0.2, dim="1d", index=0),),
+        )
+        plan_2d = SimpleNamespace(
+            dim="2d",
+            points=(SimpleNamespace(point_id="FROM-2D", range_m=0.4, dim="2d", index=0),),
+        )
+        tab._collect_auto_plans = lambda: [plan_1d, plan_2d]
+        tab.combo_mode.setCurrentText(MODE_CONWEP)
+        tab._display_sync_key = tab._snapshot_cache_key()
+        tab.chk_show_1d.setChecked(False)
+        tab.chk_show_2d.setChecked(True)
+        tab.chk_show_3d.setChecked(False)
+        tab._draw_conwep()
+        self.assertIn("FROM-2D", tab.lbl_cw_standoff_src.text())
+        self.assertNotIn("FROM-1D", tab.lbl_cw_standoff_src.text())
+        self.assertAlmostEqual(tab.spin_cw_standoff.value(), 0.4)
+
 
 class MainWindowRegistrationTests(unittest.TestCase):
     @classmethod

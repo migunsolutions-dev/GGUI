@@ -230,6 +230,26 @@ class SolverWriteNowStopTests(unittest.TestCase):
         self.assertNotIn("stopAt          endTime;", text)
         self.assertIn("writeInterval   1e-12;", text)
 
+    def test_adjustable_run_time_stop_keeps_the_write_interval(self):
+        from solver_runner import request_solver_write_and_stop
+
+        root = tempfile.mkdtemp(prefix="ggui_2d_stop_")
+        sys_dir = os.path.join(root, "system")
+        os.makedirs(sys_dir)
+        cd_path = os.path.join(sys_dir, "controlDict")
+        with open(cd_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(
+                "stopAt          endTime;\n"
+                "writeControl    adjustableRunTime;\n"
+                "writeInterval   0.0002;\n"
+            )
+        self.assertTrue(request_solver_write_and_stop(root))
+        with open(cd_path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("stopAt          writeNow;", text)
+        self.assertIn("writeInterval   0.0002;", text)
+        self.assertNotIn("1e-12", text)
+
     def test_request_solver_write_and_stop_keeps_complete_header(self):
         from solver_runner import request_solver_write_and_stop
 

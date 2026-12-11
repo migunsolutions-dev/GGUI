@@ -84,10 +84,37 @@ def case_dir_for_dim(snapshot: RunSnapshot, dim: str) -> Optional[str]:
     return _norm(last)
 
 
+def idle_live_dimension(
+    last_completed: Optional[str],
+    *,
+    has_1d: bool,
+    has_2d: bool,
+    has_3d: bool,
+) -> str:
+    """Dimension of the run that just finished, when the solver is idle.
+
+    A later 3D run stays current even if a 2D case is still loaded. When nothing
+    has finished, keep the previous 2D, then 3D, then 1D preference.
+    """
+    available = {"1d": bool(has_1d), "2d": bool(has_2d), "3d": bool(has_3d)}
+    last = _mode_to_dim(last_completed)
+    if last in available and available[last]:
+        return last
+    for dim in ("2d", "3d", "1d"):
+        if available[dim]:
+            return dim
+    return "2d"
+
+
 def primary_case_dir(snapshot: RunSnapshot) -> Optional[str]:
     live = _norm(snapshot.live_case_dir)
     if live:
         return live
+    live_dim = _mode_to_dim(snapshot.live_mode)
+    if live_dim in ("1d", "2d", "3d"):
+        found = case_dir_for_dim(snapshot, live_dim)
+        if found:
+            return found
     for dim in ("2d", "3d", "1d"):
         found = case_dir_for_dim(snapshot, dim)
         if found:

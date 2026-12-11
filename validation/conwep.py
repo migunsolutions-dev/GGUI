@@ -134,6 +134,31 @@ def evaluate(
     )
 
 
+def select_automatic_point(points, *, mass_kg: float, pressure_type: str = PRESSURE_INCIDENT):
+    """First sample whose peak and impulse are inside the published interval.
+
+    The nearest automatic gauge is often closer than Swisdak's Z = 0.2 limit.
+    Comparing that gauge leaves the CONWEP column N/A even though a farther
+    automatic gauge is inside the chart. Returns the original nearest point
+    when none of the samples are covered.
+    """
+    fallback = None
+    for point in points:
+        if fallback is None:
+            fallback = point
+        range_m = getattr(point, "range_m", None)
+        if not is_finite_number(range_m):
+            continue
+        result = evaluate(
+            range_m=float(range_m),
+            mass_kg=mass_kg,
+            pressure_type=pressure_type,
+        )
+        if result.peak_pressure.value_si is not None and result.positive_impulse.value_si is not None:
+            return point
+    return fallback
+
+
 def pressure_history(*_args, **_kwargs) -> Optional[Tuple[Sequence[float], Sequence[float]]]:
     return None
 

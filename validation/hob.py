@@ -105,14 +105,20 @@ def extract_fronts(
         dr_dz = np.gradient(r_f, z_f, edge_order=1)
         d2 = np.gradient(dr_dz, z_f, edge_order=1)
         above = z_f > z_g + 0.02 * max(float(z_c.max() - z_g), 1e-6)
+        # The charge itself is a strong kink at small radius. A Mach stem is an
+        # outer-front kink, so ignore the inner 35% of the shock radius.
+        outer_cut = 0.35 * float(np.nanmax(r_f))
+        eligible = above & (r_f >= outer_cut)
         if not np.any(above):
             reason = "No shock-front samples above the ground plane."
+        elif not np.any(eligible):
+            reason = "No outer shock-front kink above the ground."
         else:
-            idx_local = int(np.nanargmax(np.abs(d2[above])))
-            z_cand = z_f[above][idx_local]
-            r_cand = r_f[above][idx_local]
-            span = max(float(np.nanmax(np.abs(d2[above]))), 1e-30)
-            confidence = float(min(1.0, abs(d2[above][idx_local]) / span))
+            idx_local = int(np.nanargmax(np.abs(d2[eligible])))
+            z_cand = z_f[eligible][idx_local]
+            r_cand = r_f[eligible][idx_local]
+            span = max(float(np.nanmax(np.abs(d2[eligible]))), 1e-30)
+            confidence = float(min(1.0, abs(d2[eligible][idx_local]) / span))
             # Prefer a kink that is not at the domain edge.
             if z_cand <= z_g or z_cand >= 0.98 * float(z_c.max()):
                 reason = "Detected kink is at the domain boundary; triple point not claimed."

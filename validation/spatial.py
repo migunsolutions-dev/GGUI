@@ -73,7 +73,63 @@ def read_cell_centres(case_dir: str, time_label: str) -> Optional[np.ndarray]:
             data = parse_internal_field(read_text(candidate))
             if data is not None and data.ndim == 2 and data.shape[1] >= 2:
                 return data
+    return structured_block_centres(case_dir)
+
+
+_VERTEX = re.compile(
+    r"\(([0-9eE.+\-]+)[ \t]+([0-9eE.+\-]+)[ \t]+([0-9eE.+\-]+)\)"
+)
+_HEX = re.compile(r"hex\s*\([^)]*\)\s*\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)")
+
+
+def structured_block_centres(case_dir: str) -> Optional[np.ndarray]:
+    """Cell centres of one uniform blockMesh hex when no ``C`` field was written.
+
+    OpenFOAM orders a hex with the first division index fastest. A 2D wedge
+    uses six vertices and one cell through the thickness. A 3D box uses eight.
+    """
+    text = read_text(os.path.join(case_dir, "system", "blockMeshDict"))
+    if not text or len(_HEX.findall(text)) != 1:
+        return None
+    if not re.search(r"simpleGrading\s*\(\s*1\s+1\s+1\s*\)", text):
+        return None
+    body = text.split("vertices", 1)[-1].split("blocks", 1)[0]
+    verts = [tuple(float(part) for part in match.groups()) for match in _VERTEX.finditer(body)]
+    match = _HEX.search(text)
+    if match is None:
+        return None
+    nx, ny, nz = (int(match.group(i)) for i in (1, 2, 3))
+    if min(nx, ny, nz) < 1:
+        return None
+    if len(verts) >= 8 and nz > 1 and ny > 1:
+        return _box_centres(verts[:8], nx, ny, nz)
+    if len(verts) >= 6 and nz == 1 and nx > 1 and ny > 1:
+        return _wedge_centres(verts[:6], nx, ny)
     return None
+
+
+def _wedge_centres(verts: Sequence[Tuple[float, float, float]], n_r: int, n_z: int) -> np.ndarray:
+    origin = np.asarray(verts[0], dtype=float)
+    radial = 0.5 * (np.asarray(verts[1], dtype=float) + np.asarray(verts[4], dtype=float)) - origin
+    vertical = np.asarray(verts[3], dtype=float) - origin
+    index = np.arange(n_r * n_z)
+    radial_f = ((index % n_r) + 0.5) / float(n_r)
+    height_f = ((index // n_r) + 0.5) / float(n_z)
+    return origin + radial_f[:, None] * radial + height_f[:, None] * vertical
+
+
+def _box_centres(
+    verts: Sequence[Tuple[float, float, float]], nx: int, ny: int, nz: int
+) -> np.ndarray:
+    origin = np.asarray(verts[0], dtype=float)
+    ex = np.asarray(verts[1], dtype=float) - origin
+    ey = np.asarray(verts[3], dtype=float) - origin
+    ez = np.asarray(verts[4], dtype=float) - origin
+    index = np.arange(nx * ny * nz)
+    fx = ((index % nx) + 0.5) / float(nx)
+    fy = (((index // nx) % ny) + 0.5) / float(ny)
+    fz = ((index // (nx * ny)) + 0.5) / float(nz)
+    return origin + fx[:, None] * ex + fy[:, None] * ey + fz[:, None] * ez
 
 
 def axisymmetric_rz(
@@ -99,6 +155,8 @@ def load_pressure_rz(
         return None, None, None, f"Field {field} is not available at time {time_label}."
     if centres is None:
         return None, None, None, "Cell centres (C) are not available; cannot place the spatial field."
+    if values.ndim == 1 and values.size == 1 and centres.shape[0] > 1:
+        values = np.full(centres.shape[0], float(values[0]))
     n = min(len(values) if values.ndim == 1 else values.shape[0], centres.shape[0])
     if values.ndim > 1:
         mag = np.linalg.norm(values[:n], axis=1)

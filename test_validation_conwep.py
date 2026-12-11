@@ -40,6 +40,20 @@ class ConwepInterfaceTests(unittest.TestCase):
         self.assertEqual(result.peak_pressure.kb_quantity, kb.QUANTITY_REFLECTED_PRESSURE)
         self.assertAlmostEqual(result.peak_pressure.value_si, kb_p.value_si)
 
+    def test_automatic_point_skips_a_gauge_closer_than_the_chart(self):
+        from types import SimpleNamespace
+
+        near = SimpleNamespace(point_id="near", range_m=0.1165)
+        covered = SimpleNamespace(point_id="covered", range_m=0.25)
+        chosen = conwep_engine.select_automatic_point(
+            (near, covered),
+            mass_kg=0.5,
+            pressure_type=conwep_engine.PRESSURE_INCIDENT,
+        )
+        self.assertIs(chosen, covered)
+        untouched = conwep_engine.evaluate(range_m=0.1165, mass_kg=0.5)
+        self.assertIsNone(untouched.peak_pressure.value_si)
+
     def test_out_of_range_scalar_is_na_not_extrapolated(self):
         result = conwep_engine.evaluate(range_m=0.01, mass_kg=1.0)
         self.assertIsNone(result.peak_pressure.value_si)

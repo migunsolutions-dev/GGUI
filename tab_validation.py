@@ -194,7 +194,15 @@ class HobExtractWorker(QThread):
                     hob_engine.TriplePointSample(time_s=float(tval), x_tp=None, z_tp=None, hm=None, reason=err)
                 )
                 continue
-            fronts = hob_engine.extract_fronts(r, z, p, z_ground=self._z_ground)
+            try:
+                fronts = hob_engine.extract_fronts(r, z, p, z_ground=self._z_ground)
+            except ValueError as exc:
+                samples.append(
+                    hob_engine.TriplePointSample(
+                        time_s=float(tval), x_tp=None, z_tp=None, hm=None, reason=str(exc)
+                    )
+                )
+                continue
             tp = fronts.triple_point
             samples.append(
                 hob_engine.TriplePointSample(
@@ -1785,10 +1793,22 @@ class TabValidation(QWidget):
         if hasattr(self, "lbl_cw_standoff_src"):
             self.lbl_cw_standoff_src.setText("")
         if self._auto_sampling() and key is None:
+            shown = self._display_dims()
+            ptype_preview = (
+                conwep_engine.PRESSURE_INCIDENT
+                if self.combo_cw_ptype.currentIndex() == 0
+                else conwep_engine.PRESSURE_REFLECTED
+            )
+            candidates = []
             for plan in self._collect_auto_plans():
-                if plan.points:
-                    auto_point = plan.points[0]
-                    break
+                if shown and plan.dim not in shown:
+                    continue
+                candidates.extend(plan.points)
+            auto_point = conwep_engine.select_automatic_point(
+                candidates,
+                mass_kg=float(self.spin_cw_mass.value()),
+                pressure_type=ptype_preview,
+            )
             if auto_point is not None:
                 self.spin_cw_standoff.blockSignals(True)
                 self.spin_cw_standoff.setValue(float(auto_point.range_m))

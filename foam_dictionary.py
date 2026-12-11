@@ -118,17 +118,22 @@ def update_top_level_entries(
 def with_write_now(text: str) -> str:
     """Ask a runTimeModifiable solver to dump the current time and exit.
 
-    Also shrink the top-level writeInterval so writeNow does not wait for the
-    original field dump (often one interval at endTime).
+    A step-counted writeInterval is shrunk so writeNow is not postponed until
+    the original dump. adjustableRunTime already writes on a time interval;
+    replacing that interval with 1e-12 makes Time::setWriteInterval raise SIGFPE.
     """
+    timed = bool(
+        re.search(r"(?m)^writeControl[ \t]+(?:adjustableRunTime|runTime|clockTime)\s*;", text)
+    )
+    updates = {"stopAt": "writeNow"}
+    if not timed:
+        updates["writeInterval"] = "1e-12"
     try:
-        new_text, _changed = update_top_level_entries(
-            text, {"stopAt": "writeNow", "writeInterval": "1e-12"}
-        )
+        new_text, _changed = update_top_level_entries(text, updates)
         return new_text
     except KeyError:
         new_text, _changed = update_top_level_entries(text, {"stopAt": "writeNow"})
-        if "writeInterval" not in new_text:
+        if not timed and "writeInterval" not in new_text:
             new_text = new_text.replace(
                 "stopAt          writeNow;",
                 "stopAt          writeNow;\nwriteInterval   1e-12;",

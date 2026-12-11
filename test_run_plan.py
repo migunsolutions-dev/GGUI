@@ -10,6 +10,7 @@ from run_plan import (
     MESH_FIXED,
     METRIC_IMPULSE,
     METRIC_PEAK,
+    METRIC_PRESSURE,
     STATUS_COMPLETED,
     STATUS_REUSED,
     STATUS_STALE,
@@ -24,11 +25,17 @@ from run_plan import (
     display_number,
     gauge_distance,
     gauge_metric,
+    match_gauge_index,
+    _block_cell_size,
+    _stage_of_case,
+    metric_for_gauge,
     line_key,
+    log_status,
     note_settings_edit,
     percent_text,
     planned_min_cell_m,
     result_column_headers,
+    requested_record,
     result_is_current,
     sampling_line,
     signed_percent,
@@ -333,6 +340,95 @@ class ReuseAndHistory(unittest.TestCase):
             self.assertEqual(display_number(impulse), "truncated")
             peak = gauge_metric(plan, row, 0, METRIC_PEAK)
             self.assertEqual(peak["value"], 250000.0 - 101325.0)
+
+    def test_terminate_arrival_counts_as_a_completed_log(self):
+        from completion_1d import (
+            STOP_REASON_WAVE_RADIUS_REACHED,
+            CompletionRecord,
+            save_wave_stop,
+        )
+
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "log.blastFoam"), "w", encoding="utf-8") as handle:
+                handle.write("Time = 0.001\nCalculating Fluxes\n")
+            self.assertEqual(log_status(root), "interrupted")
+            save_wave_stop(
+                root,
+                CompletionRecord(
+                    mode="terminate",
+                    wave_radius_reached=True,
+                    stop_reason=STOP_REASON_WAVE_RADIUS_REACHED,
+                    detected_arrival_time_s=0.001,
+                ),
+                "2d",
+            )
+            self.assertEqual(log_status(root), "completed")
+            with open(os.path.join(root, "log.blastFoam"), "a", encoding="utf-8") as handle:
+                handle.write("--> FOAM FATAL ERROR:\n")
+            self.assertEqual(log_status(root), "failed")
+
+    def test_2d_terminate_identity_uses_the_written_sentinel_end(self):
+        plan = RunPlan(
+            stage="2D",
+            end_time_s=4.0e-4,
+            base_inputs={"stop_mode": "terminate"},
+        )
+        row = PlanRow("a", "A", mesh_mode=MESH_FIXED, cell_size=0.05)
+        self.assertEqual(requested_record(plan, row)["end_time_s"], 1.0e15)
+        plan.base_inputs["stop_mode"] = "end_time"
+        self.assertAlmostEqual(requested_record(plan, row)["end_time_s"], 4.0e-4)
+
+    def test_1d_wedge_is_recognized_and_its_snapped_cell_matches(self):
+        from run_plan import _one_d_cell_agrees, _requested_boundaries, _velocity_type
+
+        self.assertEqual(_velocity_type("Terminate"), "zeroGradient")
+        plan = RunPlan(
+            stage="1D",
+            base_inputs={"stop_mode": "terminate", "right_boundary": "slip"},
+        )
+        self.assertEqual(_requested_boundaries(plan), {"outlet": "zeroGradient"})
+        span = 0.365
+        built = span / 20.0
+        self.assertTrue(_one_d_cell_agrees(0.02, built, 20, span))
+        self.assertFalse(_one_d_cell_agrees(0.01, built, 20, span))
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "system"))
+            with open(os.path.join(root, "system", "blockMeshDict"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "vertices\n(\n"
+                    + "(0.385 0 0)\n" * 4
+                    + "(0.02 0 0)\n" * 4
+                    + ");\nhex (0 3 2 1 4 7 6 5) (1 1 20) simpleGrading (1 1 1)\n"
+                )
+            self.assertEqual(_stage_of_case(root), "1D")
+            self.assertAlmostEqual(_block_cell_size(root), 0.365 / 20.0, places=6)
+
+    def test_1d_gauge_matches_the_cone_ray(self):
+        gauge = PlanGauge("G1", 0.2, 0.0, 0.0)
+        locations = ["0.197611 0.0308206 0", "0.100000 0.015000 0"]
+        self.assertIsNone(match_gauge_index(locations, gauge))
+        self.assertEqual(match_gauge_index(locations, gauge, radial=True), 0)
+
+    def test_configured_gauge_is_found_when_validation_probes_differ(self):
+        plan = _plan()
+        plan.gauges = [PlanGauge("G1", 0.2, 0.0, 0.0)]
+        row = PlanRow("a", "A", mesh_mode=MESH_AMR, cell_size=0.01, max_level=4, refine_interval=3)
+        with tempfile.TemporaryDirectory() as root:
+            _write_case(root, plan, row)
+            automatic = os.path.join(root, "postProcessing", "validationGauges2d", "0", "p")
+            with open(automatic, "w", encoding="utf-8") as handle:
+                handle.write("# Probe 0 (0.5 0 0)\n0.0 101325\n1e-5 101325\n")
+            user = os.path.join(root, "postProcessing", "probes2d", "0")
+            os.makedirs(user, exist_ok=True)
+            with open(os.path.join(user, "p"), "w", encoding="utf-8") as handle:
+                handle.write("# Probe 0 (0.2 0 0)\n0.0 101325\n1e-5 180000\n2e-5 101325\n")
+            row.case_dir = root
+            row.status = STATUS_COMPLETED
+            write_case_identity(root, plan, row)
+            row.result_fingerprint = case_identity(root)
+            result = metric_for_gauge(plan, row, plan.gauges[0], METRIC_PRESSURE)
+            self.assertEqual(result["state"], "series")
+            self.assertEqual(result["series"][1][1], 180000.0 - 101325.0)
 
     def test_capture_uses_the_time_a_stopped_run_reached(self):
         from completion_1d import RUN_MODE_TERMINATE, CompletionRecord, write_2d_wave_stop

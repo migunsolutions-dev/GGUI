@@ -1,11 +1,14 @@
 """HOB extraction, UFC N/A hook, and Rankine–Hugoniot helpers."""
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 
 import numpy as np
 
 from validation import hob as hob_engine
+from validation.spatial import load_pressure_rz, structured_block_centres
 from validation import rankine_hugoniot as rh
 from validation import ufc_hob
 
@@ -111,6 +114,38 @@ class RankineHugoniotTests(unittest.TestCase):
 
     def test_normal_component(self):
         self.assertAlmostEqual(rh.normal_component((3.0, 4.0, 0.0), (0.0, 1.0, 0.0)), 4.0)
+
+
+class StructuredCentreTests(unittest.TestCase):
+    def test_wedge_centres_follow_blockmesh_order_without_a_c_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "system"))
+            os.makedirs(os.path.join(root, "0.1"))
+            with open(os.path.join(root, "system", "blockMeshDict"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "vertices ( (0 0 0) (1.2 0 -0.1) (1.2 1 0) (0 1 0) "
+                    "(1.2 0 0.1) (1.2 1 0.1) );\n"
+                    "hex (0 1 2 3 0 4 5 3) (4 2 1) simpleGrading (1 1 1)\n"
+                )
+            with open(os.path.join(root, "0.1", "p"), "w", encoding="utf-8") as handle:
+                handle.write("internalField nonuniform List<scalar> 8 (1 2 3 4 5 6 7 8);\n")
+            centres = structured_block_centres(root)
+            self.assertEqual(centres.shape, (8, 3))
+            self.assertAlmostEqual(centres[0, 0], 0.15, places=6)
+            self.assertAlmostEqual(centres[0, 1], 0.25, places=6)
+            self.assertAlmostEqual(centres[1, 0], 0.45, places=6)
+            self.assertAlmostEqual(centres[4, 1], 0.75, places=6)
+            r, z, pressure, err = load_pressure_rz(root, "0.1", "p")
+            self.assertEqual(err, "")
+            self.assertEqual(list(pressure), [1, 2, 3, 4, 5, 6, 7, 8])
+            self.assertAlmostEqual(float(r[0]), 0.15, places=6)
+            self.assertAlmostEqual(float(z[7]), 0.75, places=6)
+            with open(os.path.join(root, "0.1", "p"), "w", encoding="utf-8") as handle:
+                handle.write("internalField uniform 101325;\n")
+            _r, _z, pressure, err = load_pressure_rz(root, "0.1", "p")
+            self.assertEqual(err, "")
+            self.assertEqual(pressure.shape, (8,))
+            self.assertTrue(np.all(pressure == 101325.0))
 
 
 if __name__ == "__main__":

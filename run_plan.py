@@ -501,11 +501,18 @@ def gauge_metric(
     row: PlanRow,
     gauge_index: int,
     metric: str,
+    probe_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """One displayed scalar or series for a gauge. Incomplete impulse is not a number."""
     if not result_is_current(plan, row):
         return {"state": "missing", "value": None, "series": None, "reason": "No current result"}
-    loaded = load_case_histories(row.case_dir, plan.stage)
+    if probe_name:
+        loaded = {
+            "pressure": merged_probe_history(row.case_dir, probe_name, "p"),
+            "impulse": merged_probe_history(row.case_dir, probe_name, "impulse"),
+        }
+    else:
+        loaded = load_case_histories(row.case_dir, plan.stage)
     locations, times, columns = loaded["pressure"]
     if gauge_index >= len(columns) or not times:
         return {"state": "missing", "value": None, "series": None, "reason": "Probe is missing"}
@@ -566,12 +573,15 @@ def gauge_metric(
 def metric_for_gauge(plan: RunPlan, row: PlanRow, gauge: PlanGauge, metric: str) -> Dict[str, Any]:
     if not result_is_current(plan, row):
         return {"state": "missing", "value": None, "series": None, "reason": "No current result"}
-    loaded = load_case_histories(row.case_dir, plan.stage)
-    locations = loaded["pressure"][0]
-    index = match_gauge_index(locations, gauge)
-    if index is None:
-        return {"state": "missing", "value": None, "series": None, "reason": "Probe is missing"}
-    return gauge_metric(plan, row, index, metric)
+    for name in _probe_names(plan.stage):
+        locations, times, columns = merged_probe_history(row.case_dir, name, "p")
+        if not times or not columns:
+            continue
+        index = match_gauge_index(locations, gauge, radial=plan.stage == "1D")
+        if index is None:
+            continue
+        return gauge_metric(plan, row, index, metric, probe_name=name)
+    return {"state": "missing", "value": None, "series": None, "reason": "Probe is missing"}
 
 
 def display_number(metric_result: Dict[str, Any]) -> str:
@@ -781,7 +791,27 @@ def log_status(case_dir: str) -> str:
         return STATUS_FAILED
     if tail.strip().endswith("End"):
         return STATUS_COMPLETED
+    # Terminate stops the process once the wave is at the outer boundary, so
+    # the log can end mid-step. That arrival record is a completed run.
+    if _terminate_arrival_completed(case_dir):
+        return STATUS_COMPLETED
     return STATUS_INTERRUPTED
+
+
+def _terminate_arrival_completed(case_dir: str) -> bool:
+    try:
+        from completion_1d import (
+            is_terminate_mode,
+            read_2d_wave_stop,
+            read_completion_record,
+        )
+        from result_storage import wave_radius_stop_is_success
+    except ImportError:
+        return False
+    record = read_2d_wave_stop(case_dir) or read_completion_record(case_dir)
+    if record is None or not is_terminate_mode(record):
+        return False
+    return bool(wave_radius_stop_is_success(record))
 
 
 def _foam_number(text: str, key: str) -> Optional[float]:
@@ -794,6 +824,13 @@ def _foam_number(text: str, key: str) -> Optional[float]:
         return float(match.group(1).split()[0])
     except ValueError:
         return None
+
+
+def _hex_divisions(text: str) -> Optional[Tuple[int, int, int]]:
+    match = re.search(r"hex\s*\([^)]*\)\s*\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)", text)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
 def _block_cell_size(case_dir: str) -> Optional[float]:
@@ -812,11 +849,17 @@ def _block_cell_size(case_dir: str) -> Optional[float]:
         vertices.append(tuple(float(part) for part in match.groups()))
         if len(vertices) >= 8:
             break
-    divisions = re.search(r"hex\s*\([^)]*\)\s*\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)", text)
-    if len(vertices) < 2 or not divisions:
+    divisions = _hex_divisions(text)
+    if len(vertices) < 2 or divisions is None:
         return None
+    nx, ny, nz = divisions
+    if nx == 1 and ny == 1 and nz > 1 and len(vertices) >= 8:
+        radii = [math.dist(point, (0.0, 0.0, 0.0)) for point in vertices[:8]]
+        span = max(radii) - min(radii)
+        if span > 0:
+            return span / nz
     span = math.dist(vertices[0], vertices[1])
-    count = int(divisions.group(1))
+    count = nx
     if count <= 0 or span <= 0:
         return None
     return span / count
@@ -922,6 +965,8 @@ def _velocity_type(preset: Any) -> str:
     lowered = text.lower()
     if not lowered:
         return ""
+    if "terminat" in lowered:
+        return "zeroGradient"
     if "transmitt" in lowered or lowered == "inletoutlet":
         return "inletOutlet"
     if lowered in ("open", "zerogradient") or "transmissive" in lowered:
@@ -970,6 +1015,12 @@ def requested_record(plan: RunPlan, row: PlanRow) -> Dict[str, Any]:
     end = plan.end_time_s
     if end is None and base.get("end_time_s") is not None:
         end = base.get("end_time_s")
+    # Outer-radius stop writes a sentinel endTime. The spin is the comparison
+    # window, not the value OpenFOAM stops on.
+    if plan.stage == "2D" and str(base.get("stop_mode") or "") == "terminate":
+        from models_2d import written_end_time_s
+
+        end = written_end_time_s("terminate", 0.0 if end is None else float(end))
     record: Dict[str, Any] = {
         "stage": plan.stage,
         "end_time_s": None if end is None else float(end),
@@ -1017,6 +1068,15 @@ def _optional_float(value: Any) -> Optional[float]:
 
 def _requested_boundaries(plan: RunPlan) -> Dict[str, str]:
     base = plan.base_inputs or {}
+    if plan.stage == "1D":
+        from completion_1d import right_boundary_for_mode
+
+        mode = str(base.get("stop_mode") or "")
+        preset = right_boundary_for_mode(mode) if mode else base.get("right_boundary")
+        typed = _velocity_type(preset)
+        if not typed:
+            return {}
+        return {"outlet": typed}
     if plan.stage == "2D":
         return {
             "ground": _velocity_type(base.get("bottom_boundary")),
@@ -1183,6 +1243,8 @@ def measure_case(case_dir: str) -> Optional[Dict[str, Any]]:
     if stage not in STAGES:
         return None
     adaptive = "adaptiveFvMesh" in dynamic
+    mesh_text = _read_text(os.path.join(case_dir, "system", "blockMeshDict"))
+    divisions = _hex_divisions(mesh_text)
     record: Dict[str, Any] = {
         "stage": stage,
         "end_time_s": float(end),
@@ -1234,6 +1296,9 @@ def measure_case(case_dir: str) -> Optional[Dict[str, Any]]:
         unrefine_interval = _foam_number(dynamic, "unrefineInterval")
         if unrefine_interval is not None and int(unrefine_interval) != int(amr["refine_interval"]):
             record["unrefine_interval"] = int(unrefine_interval)
+    if divisions is not None and divisions[0] == 1 and divisions[1] == 1 and divisions[2] > 1:
+        record["radial_cells"] = int(divisions[2])
+        record["radial_span"] = float(record["cell_size"]) * int(divisions[2])
     return record
 
 
@@ -1258,10 +1323,21 @@ def _records_agree(request: Dict[str, Any], measured: Dict[str, Any]) -> bool:
         return False
     if not _centers_agree(request.get("source_center"), measured.get("source_center")):
         return False
-    if not _gauges_agree(request.get("gauges"), measured.get("gauges")):
-        return False
-    if not _close(request.get("cell_size"), measured.get("cell_size"), 1.0e-4, 1.0e-6):
-        return False
+    if str(request.get("stage") or "") == "1D":
+        if not _radii_agree(request.get("gauges"), measured.get("gauges")):
+            return False
+        if not _one_d_cell_agrees(
+            request.get("cell_size"),
+            measured.get("cell_size"),
+            measured.get("radial_cells"),
+            measured.get("radial_span"),
+        ):
+            return False
+    else:
+        if not _gauges_agree(request.get("gauges"), measured.get("gauges")):
+            return False
+        if not _close(request.get("cell_size"), measured.get("cell_size"), 1.0e-4, 1.0e-6):
+            return False
     if not _boundaries_agree(request.get("boundaries") or {}, measured.get("boundaries") or {}):
         return False
     left_selector = str(request.get("charge_selector") or "")
@@ -1303,6 +1379,53 @@ def _centers_agree(left: Any, right: Any) -> bool:
     if len(a) < 3 or len(b) < 3:
         return False
     return all(_close(a[index], b[index], 1.0e-6, 1.0e-6) for index in range(3))
+
+
+def _one_d_cell_agrees(requested: Any, measured: Any, n_cells: Any, span: Any) -> bool:
+    """True when the wedge cell is the requested size, or the 20-cell snap of it.
+
+    The 1D generator uses ``max(20, int(span / dx))`` radial cells, so a 0.02 m
+    request on a short domain is built as a slightly smaller cell.
+    """
+    if _close(requested, measured, 1.0e-4, 1.0e-6):
+        return True
+    try:
+        count = int(n_cells)
+        asked = float(requested)
+        built = float(measured)
+        length = float(span)
+    except (TypeError, ValueError):
+        return False
+    if count < 20 or asked <= 0.0 or length <= 0.0 or built <= 0.0:
+        return False
+    expected = max(20, int(length / asked))
+    if count != expected:
+        return False
+    return _close(built, length / count, 1.0e-4, 1.0e-6)
+
+
+def _radii_agree(request: Any, measured: Any) -> bool:
+    """1D gauges are stored as (R, 0, 0) but written on the cone ray."""
+    try:
+        wanted = [math.dist(tuple(float(part) for part in point), (0.0, 0.0, 0.0)) for point in request]
+        found = [math.dist(tuple(float(part) for part in point), (0.0, 0.0, 0.0)) for point in measured]
+    except (TypeError, ValueError):
+        return False
+    if not wanted:
+        return False
+    used = set()
+    for radius in wanted:
+        match = None
+        for index, other in enumerate(found):
+            if index in used:
+                continue
+            if abs(radius - other) <= 1.0e-4:
+                match = index
+                break
+        if match is None:
+            return False
+        used.add(match)
+    return True
 
 
 def _gauges_agree(request: Any, measured: Any) -> bool:
@@ -1353,11 +1476,12 @@ def _stage_of_case(case_dir: str) -> str:
         if str(data.get("dimension") or "").startswith("2D"):
             return "2D"
     text = _read_text(os.path.join(case_dir, "system", "blockMeshDict"))
-    divisions = re.search(r"hex\s*\([^)]*\)\s*\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\)", text)
-    if not divisions:
+    divisions = _hex_divisions(text)
+    if divisions is None:
         return ""
-    ny = int(divisions.group(2))
-    nz = int(divisions.group(3))
+    nx, ny, nz = divisions
+    if nx == 1 and ny == 1 and nz > 1:
+        return "1D"
     if nz == 1 and ny > 1:
         return "2D"
     if nz > 1 and ny > 1:
@@ -1586,13 +1710,29 @@ def _has_pressure_output(case_dir: str) -> bool:
     return False
 
 
-def match_gauge_index(locations: Sequence[str], gauge: PlanGauge) -> Optional[int]:
+def match_gauge_index(
+    locations: Sequence[str],
+    gauge: PlanGauge,
+    *,
+    radial: bool = False,
+) -> Optional[int]:
+    """Index of the probe at this gauge.
+
+    1D probes are written on the cone centre-line, so a radius stored as
+    ``(R, 0, 0)`` is not the Cartesian point in the file. Match those by
+    radius. 2D and 3D gauges are the Cartesian probe coordinates.
+    """
+    gauge_xyz = (gauge.x, gauge.y, gauge.z)
+    gauge_radius = math.dist(gauge_xyz, (0.0, 0.0, 0.0))
     best = None
     for index, location in enumerate(locations):
         xyz = xyz_from_location(location)
         if xyz is None:
             continue
-        err = math.dist(xyz, (gauge.x, gauge.y, gauge.z))
+        if radial:
+            err = abs(math.dist(xyz, (0.0, 0.0, 0.0)) - gauge_radius)
+        else:
+            err = math.dist(xyz, gauge_xyz)
         if best is None or err < best[0]:
             best = (err, index)
     if best is None or best[0] > 1.0e-3:

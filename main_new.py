@@ -21,7 +21,7 @@ from tab_2d import Tab2D
 from tab_time_history import TabTimeHistory
 from tab_validation import TabValidation
 from tab_run_plan import TabRunPlan
-from validation.current_run import RunSnapshot, SOURCE_CURRENT
+from validation.current_run import RunSnapshot, SOURCE_CURRENT, idle_live_dimension
 from dialogs import OutputFileOptionsDialog
 from time_history_dialog import TimeHistoryLocationsDialog
 from output_options import OutputFileOptions, output_file_options_from_dict
@@ -3053,14 +3053,12 @@ class BlastFoamApp(QMainWindow):
         live_mode = getattr(self, "_active_run_mode", None)
         live_dim = str(live_mode or "").strip().lower()
         if live_dim not in ("1d", "2d", "3d"):
-            if case_2d:
-                live_dim = "2d"
-            elif case_3d:
-                live_dim = "3d"
-            elif run_cases.get("1d") or last_1d:
-                live_dim = "1d"
-            else:
-                live_dim = "2d"
+            live_dim = idle_live_dimension(
+                getattr(self, "_last_completed_run_mode", None),
+                has_1d=bool(run_cases.get("1d") or last_1d),
+                has_2d=bool(case_2d),
+                has_3d=bool(case_3d),
+            )
         charge_src = {
             "1d": inputs_1d,
             "2d": inputs_2d,
@@ -3503,6 +3501,8 @@ class BlastFoamApp(QMainWindow):
             keep_openfoam_time_folders=True
         )
         user_interrupted = bool(getattr(self, "_run_user_interrupted", False))
+        if success and finished_mode in ("1D", "2D", "3D"):
+            self._last_completed_run_mode = finished_mode
         self.view_timer.stop()
         self.tab_jotter.stop_monitoring()
         snapshot_error = getattr(state.get("runner"), "snapshot_error", "")
