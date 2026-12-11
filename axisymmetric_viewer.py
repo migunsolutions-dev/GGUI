@@ -13,10 +13,12 @@ from PyQt5.QtWidgets import QSizePolicy
 from openfoam_times_2d import (
     LIVE_FOLLOW_LABEL,
     TIME_ZERO_LABEL,
+    configure_openfoam_reader,
+    display_field_path,
+    display_mesh_dir,
     frame_files_ready,
-    list_numeric_time_entries,
+    list_viewer_time_entries,
     make_single_time_case_view,
-    mesh_dir_for_display,
     opening_time_entry,
     poly_mesh_dir_at_or_before,
     poly_mesh_dir_for_time_zero,
@@ -553,7 +555,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
             self._available_time_entries = []
             return
         previous = [label for _, label in self._available_time_entries]
-        entries = list_numeric_time_entries(self.current_case_dir)
+        entries = list_viewer_time_entries(self.current_case_dir)
         self._available_time_entries = list(entries)
         if self._live_follow and entries:
             field_name = str(self.current_field or "p")
@@ -837,14 +839,14 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
         field = str(self.current_field or "p")
         if not case or not frame_files_ready(case, label, field):
             return None
-        mesh = mesh_dir_for_display(case, label)
+        mesh = display_mesh_dir(case, label)
         owner = os.path.join(mesh, "owner") if mesh else ""
         return (
             os.path.normcase(os.path.abspath(case)),
             str(label),
             field,
             self._file_token(owner),
-            self._file_token(os.path.join(case, str(label), field)),
+            self._file_token(display_field_path(case, label, field)),
             bool(self.show_mesh_lines),
             bool(self.mirrored_view),
         )
@@ -889,6 +891,7 @@ class AxisymmetricViewerWidget(BlastViewerWidget):
                         return
 
             reader = pv.POpenFOAMReader(foam_file)
+            configure_openfoam_reader(reader, os.path.dirname(foam_file))
             self._activate_reader_time(reader, self._selected_time_value)
             data = reader.read()
             if self._shutdown:

@@ -24,11 +24,14 @@ from PyQt5.QtWidgets import (
 from axisymmetric_2d import BOUNDARY_SLIP, DYNAMIC_MESH, FIXED_MESH
 from ui_metrics import FORM_ROW_SPACING
 from openfoam_times_2d import (
+    DECOMPOSED_VIEW_MARKER,
     LIVE_FOLLOW_LABEL,
     TIME_ZERO_LABEL,
+    configure_openfoam_reader,
     frame_files_ready,
     list_numeric_time_entries,
     list_numeric_time_labels,
+    list_viewer_time_entries,
     make_single_time_case_view,
     match_reader_time_value,
     openfoam_object_complete,
@@ -36,6 +39,7 @@ from openfoam_times_2d import (
     pick_opening_time,
     poly_mesh_dir_at_or_before,
     poly_mesh_dir_for_time_zero,
+    prefer_decomposed_reader,
     remove_single_time_case_view,
 )
 from axisymmetric_viewer import AxisymmetricViewerWidget
@@ -280,8 +284,8 @@ class ViewerTimeSelectionTests(unittest.TestCase):
             later = ["0"] + [f"{i}e-07" for i in range(1, 40)]
             _touch_case_tree(root, later)
             with mock.patch(
-                "axisymmetric_viewer.list_numeric_time_entries",
-                wraps=list_numeric_time_entries,
+                "axisymmetric_viewer.list_viewer_time_entries",
+                wraps=list_viewer_time_entries,
             ) as listed:
                 with mock.patch.object(self.viewer, "request_refresh"):
                     self.viewer.load_case(str(root))
@@ -318,7 +322,7 @@ class ViewerTimeSelectionTests(unittest.TestCase):
             with mock.patch.object(self.viewer, "request_refresh"):
                 self.viewer.load_case(str(root))
             with mock.patch(
-                "axisymmetric_viewer.list_numeric_time_entries"
+                "axisymmetric_viewer.list_viewer_time_entries"
             ) as listed:
                 with mock.patch(
                     "axisymmetric_viewer.pv.POpenFOAMReader",
@@ -510,8 +514,8 @@ class Tab2DTimeSelectorTests(unittest.TestCase):
             root = Path(td)
             _touch_case_tree(root, ["0", "1e-07", "0.00076"])
             with mock.patch(
-                "axisymmetric_viewer.list_numeric_time_entries",
-                wraps=list_numeric_time_entries,
+                "axisymmetric_viewer.list_viewer_time_entries",
+                wraps=list_viewer_time_entries,
             ) as listed:
                 with mock.patch.object(tab.viewer, "request_refresh"):
                     tab.viewer.load_case(str(root))
@@ -851,6 +855,155 @@ class Regression3DLatestPolicyUnchanged(unittest.TestCase):
         self.assertIn("opening_time_entry", atext)
         self.assertIn("make_single_time_case_view", atext)
         self.assertNotIn("set_active_time_value", atext)
+
+
+def _closed_rank_mesh(rank_dir: Path) -> None:
+    mesh = rank_dir / "constant" / "polyMesh"
+    for name in ("points", "faces", "owner"):
+        _closed_object(mesh / name, "0\n(\n)\n")
+    _closed_object(mesh / "boundary", "0\n(\n)\n}\n")
+
+
+class ParallelViewerTimeTests(unittest.TestCase):
+    def test_viewer_lists_processor_times_without_processor_label(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            rank = root / "processor0" / "0.002"
+            _closed_object(rank / "p")
+            labels = [label for _t, label in list_viewer_time_entries(str(root))]
+            self.assertEqual(labels, ["0", "0.002"])
+            self.assertNotIn("processor0", labels)
+            root_labels = list_numeric_time_labels(str(root))
+            self.assertEqual(root_labels, ["0"])
+            self.assertNotIn("processor0", root_labels)
+
+    def test_reconstructed_spelling_wins_when_the_same_time_exists(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0", "2e-03"])
+            _closed_object(root / "processor0" / "0.002" / "p")
+            labels = [label for _t, label in list_viewer_time_entries(str(root))]
+            self.assertEqual(labels, ["0", "2e-03"])
+
+    def test_collated_processors_directory_is_a_time_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "system").mkdir()
+            (root / "0").mkdir()
+            _closed_object(root / "processors" / "0.001" / "p")
+            labels = [label for _t, label in list_viewer_time_entries(str(root))]
+            self.assertEqual(labels, ["0", "0.001"])
+            self.assertTrue(prefer_decomposed_reader(str(root)))
+
+    def test_frame_ready_for_closed_processor_field_and_mesh(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            _closed_constant_mesh(root)
+            rank = root / "processor0"
+            _closed_rank_mesh(rank)
+            _closed_object(rank / "0.002" / "p")
+            self.assertTrue(frame_files_ready(str(root), "0.002", "p"))
+            (rank / "0.003").mkdir(parents=True)
+            (rank / "0.003" / "p").write_text("FoamFile\n{\n    version 2.0;\n", encoding="utf-8")
+            self.assertFalse(frame_files_ready(str(root), "0.003", "p"))
+
+    def test_decomposed_single_time_view_keeps_ranks_and_original_case(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            (root / "system" / "controlDict").write_text("FoamFile {}\n}\n", encoding="utf-8")
+            for rank_name in ("processor0", "processor1"):
+                rank = root / rank_name
+                _closed_rank_mesh(rank)
+                _closed_object(rank / "0.002" / "p", "rank-field\n}")
+            before = {
+                rel.relative_to(root).as_posix(): rel.stat().st_mtime_ns
+                for rel in root.rglob("*")
+                if rel.is_file()
+            }
+            view = make_single_time_case_view(str(root), "0.002")
+            try:
+                view_path = Path(view)
+                self.assertTrue((view_path / DECOMPOSED_VIEW_MARKER).is_file())
+                self.assertTrue((view_path / "case.foam").is_file())
+                self.assertTrue((view_path / "processor0" / "0.002" / "p").is_file())
+                self.assertTrue((view_path / "processor1" / "0.002" / "p").is_file())
+                self.assertTrue((view_path / "processor0" / "constant" / "polyMesh" / "owner").is_file())
+                self.assertFalse((view_path / "0.002").exists())
+                self.assertFalse((view_path / "constant").exists())
+                self.assertTrue(prefer_decomposed_reader(view))
+            finally:
+                remove_single_time_case_view(view)
+            after = {
+                rel.relative_to(root).as_posix(): rel.stat().st_mtime_ns
+                for rel in root.rglob("*")
+                if rel.is_file()
+            }
+            self.assertEqual(before, after)
+            self.assertFalse(Path(view).exists())
+
+    def test_serial_single_time_view_stays_reconstructed(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0", "1e-07"])
+            view = make_single_time_case_view(str(root), TIME_ZERO_LABEL)
+            try:
+                self.assertFalse((Path(view) / DECOMPOSED_VIEW_MARKER).exists())
+                self.assertTrue((Path(view) / "0").is_dir())
+                self.assertFalse(prefer_decomposed_reader(view))
+                self.assertFalse(prefer_decomposed_reader(str(root)))
+            finally:
+                remove_single_time_case_view(view)
+
+    def test_reader_case_type_follows_newest_finished_time(self):
+        class _Vtk:
+            DECOMPOSED_CASE = 0
+            RECONSTRUCTED_CASE = 1
+
+            def __init__(self):
+                self.case_type = None
+                self.refreshed = False
+
+            def SetCaseType(self, value):
+                self.case_type = value
+
+            def SetRefresh(self, flag):
+                self.refreshed = bool(flag)
+
+        class _Reader:
+            def __init__(self):
+                self.reader = _Vtk()
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            _closed_object(root / "processor0" / "0.002" / "p")
+            reader = _Reader()
+            configure_openfoam_reader(reader, str(root))
+            self.assertEqual(reader.reader.case_type, 0)
+            self.assertTrue(reader.reader.refreshed)
+            _touch_case_tree(root, ["0.002"])
+            reader = _Reader()
+            configure_openfoam_reader(reader, str(root))
+            self.assertEqual(reader.reader.case_type, 1)
+
+    def test_live_follow_selects_a_finished_processor_time(self):
+        viewer = AxisymmetricViewerWidget()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _touch_case_tree(root, ["0"])
+            _closed_constant_mesh(root)
+            rank = root / "processor0"
+            _closed_rank_mesh(rank)
+            _closed_object(rank / "0.002" / "p")
+            with mock.patch.object(viewer, "request_refresh"):
+                viewer.load_case(str(root))
+                viewer.enable_live_follow()
+                viewer._sync_available_times_from_case()
+            self.assertEqual(viewer.selected_time_label, "0.002")
+            self.assertTrue(viewer.live_follow)
 
 
 if __name__ == "__main__":
