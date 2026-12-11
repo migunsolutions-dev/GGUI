@@ -31,6 +31,56 @@ End
         parsed = numerical_engine.parse_solver_log("FOAM FATAL ERROR\nfloating point exception\n")
         self.assertTrue(parsed["foam_fatal"])
         self.assertTrue(parsed["fpe"])
+        self.assertFalse(parsed["completed"])
+
+    def test_standalone_end_and_finalising_mark_completed(self):
+        for footer in ("End", "Finalising", "Finalising parallel run"):
+            parsed = numerical_engine.parse_solver_log(f"Time = 0.001\n{footer}\n")
+            self.assertTrue(parsed["completed"], footer)
+
+    def test_end_substring_and_execution_time_do_not_complete(self):
+        for text in (
+            "endTime 0.01;\nExecutionTime = 12.5 s\n",
+            "reached the end of the step\n",
+            "Weekend summary\n",
+            "dependent residual\n",
+        ):
+            parsed = numerical_engine.parse_solver_log(text)
+            self.assertFalse(parsed["completed"], text)
+
+    def test_foam_fatal_overrides_a_standalone_end(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Time = 0.001\nFOAM FATAL ERROR\nEnd\n"
+        )
+        self.assertTrue(parsed["foam_fatal"])
+        self.assertFalse(parsed["completed"])
+
+    def test_unrefine_is_dated_to_the_following_time(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Time = 0\n"
+            "Refined from 1000 to 1800 cells\n"
+            "Time = 0.001\n"
+            "Unrefined from 1800 to 1200 cells\n"
+            "Time = 0.002\n"
+        )
+        self.assertEqual(parsed["refine_events"], 1)
+        self.assertEqual(parsed["unrefine_events"], 1)
+        self.assertEqual(parsed["cells_series"], [(0.001, 1800), (0.002, 1200)])
+
+    def test_refiner_before_the_first_time_uses_the_following_time(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Refined from 10 to 20 cells\n"
+            "Unrefined from 20 to 15 cells\n"
+            "Time = 1e-6\n"
+        )
+        self.assertEqual(parsed["cells_series"], [(1e-6, 20), (1e-6, 15)])
+
+    def test_mesh_event_without_a_following_time_is_counted_only(self):
+        parsed = numerical_engine.parse_solver_log(
+            "Time = 0.001\nRefined from 100 to 200 cells\n"
+        )
+        self.assertEqual(parsed["refine_events"], 1)
+        self.assertEqual(parsed["cells_series"], [])
 
     def test_sigfpe_banner_is_not_a_crash(self):
         parsed = numerical_engine.parse_solver_log(
@@ -99,6 +149,38 @@ class ReportTests(unittest.TestCase):
             report = numerical_engine.build_report(td, dim="2d", keep_openfoam_time_folders=False)
             self.assertIsNone(report.checkmesh_ok)
             self.assertEqual(report.n_cells, 40000)
+
+    def test_owner_face_count_is_not_ncells(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "constant", "polyMesh"))
+            with open(os.path.join(td, "log.blastFoam"), "w", encoding="utf-8") as handle:
+                handle.write("Time = 0.001\nEnd\n")
+            with open(os.path.join(td, "constant", "polyMesh", "owner"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "FoamFile\n{\n"
+                    '    note        "nPoints:8 nFaces:6 nInternalFaces:0";\n'
+                    "}\n"
+                    "6\n"
+                    "(\n0\n0\n1\n1\n2\n2\n)\n"
+                )
+            report = numerical_engine.build_report(td, dim="2d")
+            self.assertIsNone(report.n_cells)
+            self.assertEqual(report.cells.values, [])
+            self.assertTrue(any("no nCells entry" in note for note in report.notes))
+
+    def test_owner_header_ncells_wins_over_the_face_list(self):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "constant", "polyMesh"))
+            with open(os.path.join(td, "log.blastFoam"), "w", encoding="utf-8") as handle:
+                handle.write("Time = 0.001\nTime = 0.002\nEnd\n")
+            with open(os.path.join(td, "constant", "polyMesh", "owner"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    'note "nPoints: 8 nCells: 4 nFaces: 6";\n'
+                    "6\n(\n0\n1\n2\n3\n4\n5\n)\n"
+                )
+            report = numerical_engine.build_report(td, dim="3d")
+            self.assertEqual(report.n_cells, 4)
+            self.assertEqual(report.cells.values, [4.0, 4.0])
 
 
 if __name__ == "__main__":

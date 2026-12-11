@@ -2,8 +2,9 @@
 
 Each dimension keeps its own formatter. 1D and 2D write JWL A and B with the
 precision that dimension already used (1D default formatting of the supplied
-coefficient dict, 2D ``.12g``). 3D writes A and B with ``.4g`` and does not
-write reactant ``Esref``. Birch–Murnaghan dictionary tokens are one table so
+coefficient dict, 2D ``.12g``). 3D writes A and B with ``.4g``. All three
+write the same reactant ``Esref`` (``Cv*Tstd - BirchMurnaghan3::E(rho0)``,
+formatted with ``.12g``). Birch–Murnaghan dictionary tokens are one table so
 a later change has a single edit site. This module does not retune them.
 
 1D does not call ``jwl_parameters``. The 1D generator writes the caller-supplied
@@ -99,15 +100,17 @@ def jwl_eos_1d(
     ignition_radius: float,
     material_name: str = "",
 ) -> str:
-    """1D ``phaseProperties`` body. No reactant ``Esref``.
+    """1D ``phaseProperties`` body, including reactant ``Esref``.
 
     A, B, R1, R2, and omega keep the default formatting of ``mat_props``.
     ``rho0`` and ``E0`` keep ``.12g``. Trailing spaces on the products
     ``equationOfState`` and initiation lines are part of the historical text.
+    ``Esref`` uses the same ``.12g`` value as 2D and 3D.
     """
     act = jwl_act.v2_activation(
         energy, rho0, material_name=material_name, dimension="1D"
     )
+    esref = reactant_esref(float(rho0))
     ign_str = (
         f"({ignition_point[0]:.10g} {ignition_point[1]:.10g} {ignition_point[2]:.10g})"
     )
@@ -120,7 +123,8 @@ def jwl_eos_1d(
         "{",
         "    type detonating;",
         *_reactant_header(
-            rho, f"thermodynamics {{ Cv {bm.reactant_cv}; Hf {bm.reactant_hf}; }}"
+            rho,
+            f"thermodynamics {{ Cv {bm.reactant_cv}; Hf {bm.reactant_hf}; Esref {esref:.12g}; }}",
         ),
         "    products",
         "    {",
@@ -247,12 +251,14 @@ def jwl_eos_3d(
     activation_model_ui: Optional[str] = None,
     thermo_model_air: Optional[str] = None,
 ) -> str:
-    """3D ``phaseProperties`` body. JWL A and B use ``.4g``. No reactant ``Esref``.
+    """3D ``phaseProperties`` body. JWL A and B use ``.4g``, plus reactant ``Esref``.
 
     Product thermo, EOS, and activation names still come from the case inputs.
     ``rho0`` and ``pMin`` keep default formatting, not ``.12g``.
+    ``Esref`` uses the same ``.12g`` value as 1D and 2D.
     """
     coeffs = jwl_parameters(material_name, material_props)
+    esref = reactant_esref(float(rho_charge))
     cv_coeffs = coeffs.get("CvCoeffs", (413.15, 2.1538))
     act = jwl_act.v2_activation(
         float(energy_j_per_kg),
@@ -296,7 +302,7 @@ def jwl_eos_3d(
         "    type detonating;",
         *_reactant_header(
             f"{rho_charge}",
-            f"thermodynamics {{ Cv {bm.reactant_cv}; Hf {bm.reactant_hf}; }}",
+            f"thermodynamics {{ Cv {bm.reactant_cv}; Hf {bm.reactant_hf}; Esref {esref:.12g}; }}",
         ),
         "    products",
         "    {",

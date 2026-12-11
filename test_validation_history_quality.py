@@ -1,6 +1,7 @@
 """Peak/impulse are N/A unless arrival, positive phase, and endTime checks pass."""
 from __future__ import annotations
 
+import math
 import unittest
 
 from validation.history_quality import assess_history, comparable_peak_impulse
@@ -99,6 +100,25 @@ class HistoryQualityTests(unittest.TestCase):
         self.assertTrue(validity.comparable)
         self.assertAlmostEqual(validity.peak_overpressure_pa, 2.0e5)
         self.assertAlmostEqual(validity.peak_time_s, 0.004)
+
+    def test_nan_pressure_does_not_shift_the_impulse_index(self):
+        p_atm = 101325.0
+        times = [i * 0.001 for i in range(12)]
+        pressure = [p_atm] * 12
+        pressure[1] = math.nan
+        pressure[3] = p_atm + 2.0e5
+        pressure[4] = p_atm + 1.0e4
+        pressure[5] = p_atm + 1.0e4
+        for index in range(6, 12):
+            pressure[index] = p_atm - 100.0
+        impulse = [1000.0 * i for i in range(12)]
+        validity = assess_history(
+            times, pressure, impulse, p_atm=p_atm, end_time_s=times[-1], reached_end=True
+        )
+        self.assertTrue(validity.comparable)
+        self.assertAlmostEqual(validity.positive_phase_end_time_s, times[6])
+        self.assertAlmostEqual(validity.impulse_pa_s, impulse[6])
+        self.assertNotAlmostEqual(validity.impulse_pa_s, impulse[5])
 
 
 if __name__ == "__main__":

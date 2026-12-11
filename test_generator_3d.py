@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 
+from bm3_reactant_energy import reactant_esref
 from generator_3d import Generator3D
 from models import CaseInputs3D
 
@@ -165,6 +166,18 @@ class Generator3DWriteTests(unittest.TestCase):
         r_out = float(m.group(1))
         self.assertLess(r_out, 2.0)
         self.assertGreater(r_out, 0.8)
+
+    def test_phase_properties_writes_reactant_esref(self) -> None:
+        inp = _minimal(rho_charge=1601.0)
+        with tempfile.TemporaryDirectory() as td:
+            case_dir = Generator3D(td).generate("esref", inp)
+            with open(os.path.join(case_dir, "constant", "phaseProperties"), encoding="utf-8") as handle:
+                phase = handle.read()
+        token = f"Esref {reactant_esref(1601.0):.12g}"
+        reactants, _, rest = phase.partition("products")
+        self.assertIn(token, reactants)
+        self.assertNotIn("Esref", rest)
+        self.assertIn("A ", phase)
 
     def test_domain_alignment_metadata(self) -> None:
         inp = _minimal(

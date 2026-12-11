@@ -147,10 +147,29 @@ class Production2DJWLDictionaryTests(unittest.TestCase):
             self.assertNotIn("Esref", phase)
             self.assertNotIn("BirchMurnaghan3", phase)
 
-    def test_one_d_writer_is_not_given_this_reference(self):
-        text = open(os.path.join(os.path.dirname(__file__), "generator_1d.py"), encoding="utf-8").read()
-        self.assertNotIn("reactant_esref", text)
-        self.assertNotIn("Esref", text)
+    def test_one_d_and_three_d_write_the_same_reactant_reference(self):
+        from domain.explosives import jwl_eos_1d, jwl_eos_3d
+        from material_catalog import JWL_PARAMETERS
+
+        rho0 = BENCHMARK_RHO0
+        esref = f"Esref {reactant_esref(rho0):.12g}"
+        props = dict(JWL_PARAMETERS["TNT"])
+        one = jwl_eos_1d(props, 4.29e6, rho0, (0.0, 0.0, 0.0), 0.01, material_name="TNT")
+        three = jwl_eos_3d(
+            material_name="TNT",
+            material_props=None,
+            rho_charge=rho0,
+            energy_j_per_kg=4.29e6,
+            p_atm=101325.0,
+            remap_enabled=False,
+            use_com=True,
+            point=(0.0, 0.0, 0.0),
+            ign_radius=0.05,
+        )
+        for phase in (one, three):
+            reactants, _, rest = phase.partition("products")
+            self.assertIn(esref, reactants)
+            self.assertNotIn("Esref", rest)
 
 
 if __name__ == "__main__":
