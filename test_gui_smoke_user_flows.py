@@ -22,7 +22,7 @@ EXPECTED_TABS = (
     "Spherical – 1D",
     "Cylindrical – 2D",
     "General 3D",
-    "Time History Viewer",
+    "Time-History Viewer",
     "Validation & Verification",
     "Run Plan",
     "PI-Curves",
