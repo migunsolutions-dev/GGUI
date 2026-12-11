@@ -1,0 +1,21 @@
+---
+description: GGUI UI appearance freeze, UI backlog logging, and approved exceptions
+alwaysApply: true
+---
+
+# GGUI UI Appearance Policy
+
+1. **Freeze Main UI Layout & Appearance**
+   - Do NOT change the main window layout, tab structure, widget placement, styling, colors, or add unrequested warning banners/notices without explicit user approval.
+   - Reference baseline for approved appearance: `docs/reliability-capability-2026-11/ui_review_2026-12-05/ggui_appearance_review.pdf`.
+
+2. **Log UI Ideas Instead of Implementing Them**
+   - Whenever you notice a helpful UI/UX improvement, layout tweak, or visual addition while working on a task, do NOT implement it on your own.
+   - Instead, append a short entry to `docs/UI_BACKLOG.md` (Date, Tab/Area, Proposed Change, Why) so the owner can review and batch UI work deliberately.
+
+3. **Two Permitted UI Exceptions**
+   - **Popups & Dialogs:** You may standardize and unify the visual appearance and consistency of popup messages and modal dialogs (`QMessageBox`, `QDialog`).
+   - **VIPER::BLAST Control Naming:** Where a control has an exact equivalent in VIPER::BLAST and currently uses an overly long label, you may align its label to the exact VIPER::BLAST control name (preferring approved mapping tables when provided).
+
+4. **Short-Run Duration / Impulse**
+   - Do NOT add automatic warnings, popups, or overrides for short simulation run times or positive-phase impulse cutoff. Always display results for the run duration the user chose.

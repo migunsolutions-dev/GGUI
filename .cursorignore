@@ -1,0 +1,18 @@
+﻿# Keep heavy historical artifacts, logs, and binaries out of Grok Build / Cursor context
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.mp4
+*.log
+docs/reliability-capability-2026-11/delivery_2026-12-05/
+docs/reliability-capability-2026-11/lsdyna_example/
+docs/reliability-capability-2026-11/tutorial_views/
+docs/reliability-capability-2026-11/viewport_fix_*/
+docs/reliability-capability-2026-11/*.json
+docs/reliability-capability-2026-11/*.txt

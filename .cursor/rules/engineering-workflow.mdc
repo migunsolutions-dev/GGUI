@@ -1,0 +1,17 @@
+---
+description: GGUI engineering workflow, modular architecture, and mandatory verification
+alwaysApply: true
+---
+
+# GGUI Engineering & Architecture Rules
+
+1. **Keep Monolith Files From Growing**
+   - Targeted bug fixes and small localized edits inside `main_new.py`, `tab_3d_general.py`, and `generator_3d.py` are fine.
+   - Do NOT add brand-new features or large logic blocks into those three files. Place new capabilities and non-UI logic into focused, dedicated modules and call them cleanly from the UI layer.
+
+2. **Stay Scoped — One Task, One Clean Commit**
+   - Touch only the files required for the current task. Do not make unrelated cleanups or modify git branches/history unless explicitly asked.
+
+3. **Mandatory Verification Before Finishing**
+   - Before reporting a task complete, run the relevant `unittest` suite with `QT_QPA_PLATFORM=offscreen` (and the automated GUI smoke tests once present).
+   - Report the exact command run and pass/fail counts. Never claim a fix works without running tests.
