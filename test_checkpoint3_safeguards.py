@@ -120,10 +120,19 @@ class MaterialResponsibilityTests(unittest.TestCase):
 
         callers = {
             "jwl_eos_2d": "generator_2d.py",
-            "jwl_eos_3d": "generator_3d.py",
+            "jwl_eos_3d": "case_files_3d.py",
         }
         seen: list[str] = []
-        for path in sorted(root.glob("generator_*.py")):
+        gen_dir = root / "generators"
+        paths = list(gen_dir.glob("generator_*.py"))
+        paths.append(gen_dir / "case_files_3d.py")
+        for extra in sorted(gen_dir.glob("*.py")):
+            if extra.name == "__init__.py" or extra in paths:
+                continue
+            text = extra.read_text(encoding="utf-8")
+            if "jwl_eos_2d(" in text or "jwl_eos_3d(" in text or "jwl_parameters(" in text:
+                paths.append(extra)
+        for path in sorted(paths, key=lambda item: item.name):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("jwl_parameters(", text, path.name)
             for builder, rel in callers.items():
