@@ -1728,6 +1728,23 @@ class BlastFoamApp(QMainWindow):
         except (ValueError, TypeError) as exc:
             QMessageBox.warning(self, "Initialize required", str(exc))
             return
+        ext = getattr(self.tab_2d, "_imported_case", None)
+        # A READY imported case marked initialized can reach exact END without
+        # a native CaseSession (the mesh and checkMesh already authorize the
+        # run). Adopt the current inputs so the guard still rejects later edits.
+        if (
+            ext is not None
+            and ext.mode == ImportMode2D.IMPORTED_2D_READY
+            and self.active_case_initialized_2d
+            and self._case_sessions.get("2D") is None
+        ):
+            session_dir = (
+                self.active_case_dir_2d or ext.working_copy_dir or ext.case_dir
+            )
+            if session_dir:
+                if not self.active_case_dir_2d:
+                    self.active_case_dir_2d = session_dir
+                self._record_case_initialized("2D", session_dir, inputs)
         if not self._case_run_guard("2D", inputs):
             return
         ext = getattr(self.tab_2d, "_imported_case", None)
@@ -3231,10 +3248,13 @@ class BlastFoamApp(QMainWindow):
             return
         if self.runner:
             self._run_user_interrupted = True
-            if getattr(self, "_plan_active_row", None):
+            # Read optional plan state from the instance dict. getattr() on a
+            # QWidget raises RuntimeError (not AttributeError) when the C++
+            # object was never initialized, so the default is never applied.
+            if self.__dict__.get("_plan_active_row"):
                 self._plan_queue = []
             self.runner.stop()
-            if getattr(self, "_plan_active_row", None):
+            if self.__dict__.get("_plan_active_row"):
                 self.status_bar.stop_et_timing()
                 self.status_bar.set_status("Interrupted", "#e67e22")
                 self.view_timer.stop()

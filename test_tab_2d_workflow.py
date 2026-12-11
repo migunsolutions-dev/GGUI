@@ -128,8 +128,10 @@ class Tab2DWorkflowTests(unittest.TestCase):
             if not label.isHidden()
         }
         self.assertEqual(
-            list(rows), ["Base Cell", "Finest Cell", "Charge Radius", "Charge Res."]
+            list(rows),
+            ["Method", "Base Cell", "Finest Cell", "Charge Radius", "Charge Res."],
         )
+        self.assertEqual(rows["Method"], "JWL")
         self.assertNotIn("Total Cells", rows)
 
     def test_remap_edit_replaces_path_and_browse(self):

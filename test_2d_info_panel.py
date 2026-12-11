@@ -50,12 +50,13 @@ class Tab2DInfoPanelTests(unittest.TestCase):
         self.tab.spin_mass.setValue(mass)
         self.tab._refresh_derived()
 
-    def test_fixed_direct_has_five_exact_rows(self):
+    def test_fixed_direct_rows_include_method(self):
         self._set_fixed_direct_fixture()
         rows = self._visible()
         self.assertEqual(
             list(rows),
             [
+                "Method",
                 "Radius Cells",
                 "Height Cells",
                 "Charge Radius",
@@ -63,6 +64,7 @@ class Tab2DInfoPanelTests(unittest.TestCase):
                 "Total Cells",
             ],
         )
+        self.assertEqual(rows["Method"], "JWL")
         self.assertEqual(rows["Radius Cells"], "10")
         self.assertEqual(rows["Height Cells"], "10")
         self.assertEqual(rows["Charge Radius"], "0.02500 m")
@@ -75,8 +77,10 @@ class Tab2DInfoPanelTests(unittest.TestCase):
         self.tab._refresh_derived()
         rows = self._visible()
         self.assertEqual(
-            list(rows), ["Base Cell", "Finest Cell", "Charge Radius", "Charge Res."]
+            list(rows),
+            ["Method", "Base Cell", "Finest Cell", "Charge Radius", "Charge Res."],
         )
+        self.assertEqual(rows["Method"], "JWL")
         self.assertNotIn("Charge Cells", rows)
         self.assertNotIn("Total Cells", rows)
         self.assertIn("cells/D", rows["Charge Res."])
@@ -89,6 +93,7 @@ class Tab2DInfoPanelTests(unittest.TestCase):
         self.assertEqual(
             list(rows),
             [
+                "Method",
                 "Finest Cell",
                 "Charge Radius",
                 "Charge Res.",
@@ -96,6 +101,7 @@ class Tab2DInfoPanelTests(unittest.TestCase):
                 "Total Cells",
             ],
         )
+        self.assertEqual(rows["Method"], "JWL")
         self.assertEqual(rows["Charge Cells"], "412")
         self.assertEqual(rows["Total Cells"], "18,650")
 
@@ -117,8 +123,10 @@ class Tab2DInfoPanelTests(unittest.TestCase):
         self.tab._refresh_derived()
         rows = self._visible()
         self.assertEqual(
-            list(rows), ["Radius Cells", "Height Cells", "Cell Size", "Total Cells"]
+            list(rows),
+            ["Method", "Radius Cells", "Height Cells", "Cell Size", "Total Cells"],
         )
+        self.assertEqual(rows["Method"], "JWL")
         self.assertNotIn("Charge Radius", rows)
         self.assertNotIn("Charge Res.", rows)
         self.assertNotIn("Charge Cells", rows)

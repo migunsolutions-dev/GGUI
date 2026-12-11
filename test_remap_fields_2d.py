@@ -208,6 +208,16 @@ class RemapFields2DTests(unittest.TestCase):
                 handle.write(
                     "internalField nonuniform List<scalar>\n2\n(\n 2.0e6\n 1.0e5\n);\n"
                 )
+            # A JWL profile is accepted only when every phase field is present.
+            for name, body in (
+                ("T", "internalField nonuniform List<scalar>\n2\n(\n 300\n 288\n);\n"),
+                ("U", "internalField nonuniform List<vector>\n2\n(\n(1 0 0)\n(0 0 0)\n);\n"),
+                ("rho.air", "internalField nonuniform List<scalar>\n2\n(\n 1.2\n 1.225\n);\n"),
+                ("rho.c4", "internalField nonuniform List<scalar>\n2\n(\n 1600\n 0\n);\n"),
+                ("alpha.c4", "internalField nonuniform List<scalar>\n2\n(\n 1\n 0\n);\n"),
+            ):
+                with open(os.path.join(td, "0.001", name), "w", encoding="utf-8") as handle:
+                    handle.write(body)
             data = _read_1d_data(td, "0.001")
             self.assertIsNotNone(data)
             self.assertGreater(float(data["r"][0]), 1.49)

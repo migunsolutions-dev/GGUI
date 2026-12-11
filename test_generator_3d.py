@@ -46,7 +46,7 @@ def _minimal(**overrides):
 
 
 class Generator3DWriteTests(unittest.TestCase):
-    def test_shared_write_frequency_drives_native_and_surface_outputs(self) -> None:
+    def test_amr_keeps_native_write_interval_and_omits_surface_sampling(self) -> None:
         inp = _minimal(
             write_control_type="timeStep",
             write_interval_steps=37,
@@ -64,11 +64,15 @@ class Generator3DWriteTests(unittest.TestCase):
                 os.path.join(case_dir, "system", "controlDict"), encoding="utf-8"
             ) as stream:
                 control = stream.read()
+            self.assertTrue(os.path.isfile(os.path.join(case_dir, "ggui_probes.json")))
+        # AMR does not install the surfaces or probes function objects; the
+        # native write interval still drives the case, and field objects
+        # follow that write with writeTime.
         self.assertIn("writeControl    timeStep;", control)
-        self.assertIn("writeInterval   37;", control)
+        self.assertEqual(control.count("writeInterval   37;"), 1)
         self.assertIn("cycleWrite      6;", control)
-        self.assertIn("type            surfaces;", control)
-        self.assertGreaterEqual(control.count("writeInterval   37;"), 2)
+        self.assertNotIn("type            surfaces;", control)
+        self.assertNotIn("type            probes;", control)
         self.assertIn("executeControl  timeStep;", control)
         self.assertIn("writeControl    writeTime;", control)
 

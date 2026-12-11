@@ -349,8 +349,23 @@ class SolverRunner(QThread):
         return message
 
     def stop(self) -> None:
-        """Queue a write-and-stop request; all process work stays on the worker."""
-        self._stop_requested = True
+        """Terminate the solver and any live reconstruct child immediately.
+
+        Flags are published under the process lock so the worker will not
+        spawn another child after this returns. Both trees are killed here,
+        not only on the next poll, so interrupt and window close cannot leave
+        them running when the worker is outside its loop.
+        """
+        with self._process_lock:
+            self._stop_requested = True
+            self.keep_running = False
+            solver = self._proc
+            reconstruct = self._reconstruct_proc
+            self._reconstruct_proc = None
+        if solver is not None and solver.poll() is None:
+            terminate_process_tree(solver)
+        if reconstruct is not None and reconstruct.poll() is None:
+            terminate_process_tree(reconstruct)
 
     def _maybe_stop_after_manual_request(self) -> None:
         if not self._stop_requested:

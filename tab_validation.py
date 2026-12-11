@@ -285,7 +285,14 @@ class TabValidation(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
-        top = QHBoxLayout()
+        # The mode row's size hint (long combo text + buttons) must not set
+        # the top-level window minimum. The host still gets the full width
+        # at the opening size, so the controls keep their natural layout.
+        top_host = QWidget()
+        top_host.setMinimumWidth(0)
+        top_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        top = QHBoxLayout(top_host)
+        top.setContentsMargins(0, 0, 0, 0)
         top.addWidget(QLabel("Mode"))
         self.combo_mode = QComboBox()
         self.combo_mode.addItems([MODE_KB, MODE_CONWEP, MODE_HOB, MODE_REMAP, MODE_NUMERICAL])
@@ -301,7 +308,7 @@ class TabValidation(QWidget):
         self.btn_use_current.clicked.connect(self._use_current)
         top.addWidget(self.btn_use_current)
         top.addStretch(1)
-        root.addLayout(top)
+        root.addWidget(top_host)
         self.lbl_status = QLabel("")
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setStyleSheet(INFO_STATUS_STYLE)

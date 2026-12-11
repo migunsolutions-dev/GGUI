@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QSpinBox,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -164,6 +165,11 @@ class TabRunPlan(QWidget):
         layout.addLayout(buttons)
 
         more = QGroupBox("More AMR settings")
+        # The AMR row's size hint is wider than the window may shrink to.
+        # Ignore that hint so the top-level window can narrow; at the opening
+        # width the row still receives the full content width.
+        more.setMinimumWidth(0)
+        more.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         grid = QGridLayout(more)
         self.refine_threshold = self._spin(0.1, 1.0)
         self.unrefine_threshold = self._spin(0.1, 1.0)
