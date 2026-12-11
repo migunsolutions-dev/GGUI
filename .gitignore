@@ -57,10 +57,13 @@ _ig_plan_scratch/Sedov_2D/
 # OpenFOAM runtime debris at repo root only (do not ignore tutorial 0/ dirs)
 /processor*/
 /postProcessing/
-/log.*
 /*.foam
 /core
 /core.*
+
+# Solver logs are run artifacts in every directory. CI rejects any tracked
+# file whose name starts with "log.".
+log.*
 
 # --- Transient files used by the agent / scripts --------------------------
 _commit_msg.txt
