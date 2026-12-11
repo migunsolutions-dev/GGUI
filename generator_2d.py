@@ -22,6 +22,7 @@ from domain.boundaries import scalar_boundary_2d, vector_boundary_2d
 from domain.explosives import jwl_eos_2d
 from domain.gauges import probes_block_2d
 from domain.schemes import fv_schemes_body, fv_solution_body
+from material_catalog import jwl_parameters
 from material_validation import validate_required_values
 from models import SOURCE_MODEL_IG, SOURCE_MODEL_JWL
 from models_2d import CaseInputs2D, HOB_SOURCE_USER_TARGET, written_end_time_s
@@ -312,6 +313,8 @@ thermodynamics  {{ Cv {state.cv:.10g}; Hf 0; }}
             inputs,
             undefined_keys=getattr(inputs, "undefined_keys", ()) or (),
         ).raise_if_invalid()
+        # Reject incomplete Custom JWL keys before the phaseProperties builder.
+        jwl_parameters(inputs.material_name, inputs.material_props)
         remap = inputs.initialization_source != DIRECT_SOURCE
         # Cancel only BirchMurnaghan3::E(rho0). Cv*T stays. See bm3_reactant_energy.
         # A wedge centre-of-mass is off the axis. useCOM would light a ring,

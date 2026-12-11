@@ -2260,11 +2260,13 @@ dumpLevel      true;
         if init_pt is None or (isinstance(init_pt, (list, tuple)) and len(init_pt) < 3):
             init_pt = inputs.charge_center
         # Canonical material catalog shared with dimensional workflows.
-        # Density/energy completeness is enforced here. jwl_parameters validates
-        # JWL-specific Custom keys inside the phaseProperties builder.
+        # Density/energy completeness is enforced here. jwl_parameters then
+        # rejects incomplete Custom JWL keys before the phaseProperties builder.
+        from material_catalog import jwl_parameters
         from material_validation import validate_required_values
 
         validate_required_values(inputs).raise_if_invalid()
+        jwl_parameters(inputs.material_name, getattr(inputs, "material_props", None))
 
         remap_enabled = getattr(inputs, "remap_enabled", False)
         R_charge = dims.get("radius", 0.05)
