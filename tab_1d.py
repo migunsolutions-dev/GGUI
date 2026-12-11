@@ -527,7 +527,7 @@ class Tab1D(QWidget):
         for model_id in (SOURCE_MODEL_JWL, SOURCE_MODEL_IG):
             self.combo_source.addItem(SOURCE_MODEL_LABELS[model_id], model_id)
         self.combo_source.currentIndexChanged.connect(self.on_source_model_changed)
-        solver_layout.addRow("Method", self.combo_source)
+        solver_layout.addRow("Solver Method", self.combo_source)
         self.spin_endtime, lay_etime = self.create_input_row("s", 0.025, 4, 0.001, width=_DOMAIN_SPIN_WIDTH)
         self.spin_endtime.setToolTip(TIP_END_TIME)
         solver_layout.addRow("End Time", lay_etime)
@@ -871,7 +871,7 @@ class Tab1D(QWidget):
         action_font.setPointSize(ACTION_BUTTON_FONT_PT)
         action_font.setWeight(QFont.Bold)
 
-        self.btn_initialize = QPushButton("Initialize Model")
+        self.btn_initialize = QPushButton("Initialise Model")
         self.btn_initialize.setFont(action_font)
         self.btn_initialize.setMinimumHeight(40)
         self.btn_initialize.setToolTip("Generate mesh and initial fields before Run; required again after case input edits.")

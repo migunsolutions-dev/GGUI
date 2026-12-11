@@ -62,7 +62,7 @@ class DomainFieldFormatTests(unittest.TestCase):
             self.assertIn("Composition", labels)
             self.assertNotIn("Mat", labels)
             self.assertIn("CFL", labels)
-            self.assertIn("Method", labels)
+            self.assertIn("Solver Method", labels)
             self.assertIn("End Time", labels)
             self.assertNotIn("Source model", labels)
             self.assertNotIn("Max CFL", labels)

@@ -620,7 +620,7 @@ class MainWindowRegistrationTests(unittest.TestCase):
         try:
             tabs = win.tabs
             names = [tabs.tabText(i) for i in range(tabs.count())]
-            th = names.index("Time History Viewer")
+            th = names.index("Time-History Viewer")
             vv = names.index("Validation & Verification")
             self.assertEqual(vv, th + 1)
             self.assertIsInstance(win.tab_validation, TabValidation)

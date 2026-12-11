@@ -533,7 +533,7 @@ class ImportedUiTests(unittest.TestCase):
             self.assertIsNotNone(self.win.tab_2d.tbl_probes)
             if hasattr(self.win.tab_2d.input_tabs, "isTabVisible"):
                 self.assertEqual(self.win.tab_2d.input_tabs.count(), 2)
-                self.assertEqual(self.win.tab_2d.input_tabs.tabText(1), "Output & Probes")
+                self.assertEqual(self.win.tab_2d.input_tabs.tabText(1), "Output & Gauges")
                 self.assertFalse(self.win.tab_2d.input_tabs.isTabVisible(1))
             else:
                 self.assertEqual(self.win.tab_2d.input_tabs.count(), 1)

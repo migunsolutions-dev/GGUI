@@ -582,8 +582,8 @@ class Tab3DGuiCorrectnessTests(unittest.TestCase):
 
     def test_exact_buttons_and_no_visible_run_resume(self):
         tab = self.make_tab()
-        self.assertEqual(tab.btn_exact_1.text(), "exact 1")
-        self.assertEqual(tab.btn_exact_end.text(), "exact END")
+        self.assertEqual(tab.btn_exact_1.text(), "Exec 1")
+        self.assertEqual(tab.btn_exact_end.text(), "Exec END")
         self.assertFalse(tab.btn_exact_1.isHidden())
         self.assertFalse(tab.btn_exact_end.isHidden())
         self.assertFalse(hasattr(tab, "btn_run"))
