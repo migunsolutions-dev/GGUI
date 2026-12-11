@@ -387,5 +387,97 @@ class DistanceAndColumns(unittest.TestCase):
         self.assertEqual(expected_charge_selector(plan, adapted), "sphericalMassToCell")
 
 
+class RunPlanLayout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_opening_layout_keeps_controls_visible(self):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QSizePolicy, QSplitter, QTabWidget
+        from tab_run_plan import TabRunPlan
+
+        tab = TabRunPlan()
+        tab.resize(1100, 760)
+        tab.show()
+        self.app.processEvents()
+        self.app.processEvents()
+
+        self.assertGreaterEqual(tab.stage.minimumWidth(), 64)
+        self.assertGreaterEqual(tab.stage.minimumHeight(), 26)
+        self.assertGreaterEqual(tab.stage.height(), 26)
+        self.assertFalse(tab._more_box.isVisible())
+        self.assertEqual(tab._more_toggle.text(), "▸ More AMR settings")
+        self.assertFalse(tab._more_toggle.isChecked())
+        tab._more_toggle.setChecked(True)
+        self.app.processEvents()
+        self.assertTrue(tab._more_box.isVisible())
+        self.assertEqual(tab._more_toggle.text(), "▾ More AMR settings")
+        self.assertTrue(tab.refine_threshold.isVisible())
+        self.assertTrue(tab.unrefine_threshold.isVisible())
+        self.assertTrue(tab.max_cells.isVisible())
+
+        self.assertIsInstance(tab._runs_split, QSplitter)
+        self.assertIsInstance(tab._analysis_split, QSplitter)
+        self.assertEqual(tab._runs_split.orientation(), Qt.Vertical)
+        self.assertEqual(tab._analysis_split.orientation(), Qt.Horizontal)
+        self.assertGreaterEqual(tab._analysis_split.widget(0).minimumWidth(), 260)
+        runs_sizes = tab._runs_split.sizes()
+        analysis_sizes = tab._analysis_split.sizes()
+        self.assertEqual(len(runs_sizes), 2)
+        self.assertEqual(len(analysis_sizes), 2)
+        self.assertGreater(runs_sizes[1], runs_sizes[0])
+        self.assertGreaterEqual(analysis_sizes[0], 260)
+        self.assertGreater(analysis_sizes[1], analysis_sizes[0])
+
+        for widget in (tab.metric, tab.run_a, tab.run_b, tab.tolerance):
+            self.assertGreaterEqual(widget.minimumHeight(), 26)
+            self.assertGreaterEqual(widget.height(), 26)
+            policy = widget.sizePolicy()
+            self.assertEqual(policy.horizontalPolicy(), QSizePolicy.Expanding)
+            self.assertEqual(policy.verticalPolicy(), QSizePolicy.Fixed)
+
+        self.assertGreaterEqual(tab.gauges.minimumHeight(), 110)
+        self.assertEqual(
+            [tab.gauges.horizontalHeaderItem(col).text() for col in range(3)],
+            ["Gauge", "Distance [m]", "Line"],
+        )
+        self.assertIsInstance(tab._analysis_tabs, QTabWidget)
+        self.assertEqual(tab._analysis_tabs.tabText(0), "Plot")
+        self.assertEqual(tab._analysis_tabs.tabText(1), "Results Table")
+        self.assertEqual(tab._analysis_tabs.currentIndex(), 0)
+        self.assertIs(tab._analysis_tabs.widget(1), tab.results)
+        if tab.canvas is not None:
+            self.assertGreaterEqual(tab.canvas.minimumHeight(), 220)
+            canvas_policy = tab.canvas.sizePolicy()
+            self.assertEqual(canvas_policy.horizontalPolicy(), QSizePolicy.Expanding)
+            self.assertEqual(canvas_policy.verticalPolicy(), QSizePolicy.Expanding)
+            self.assertTrue(tab.canvas.isVisible())
+        self.assertTrue(tab.plot_note.isVisible())
+        for name in (
+            "stage",
+            "base_label",
+            "table",
+            "refine_threshold",
+            "unrefine_threshold",
+            "max_cells",
+            "gauges",
+            "metric",
+            "run_a",
+            "run_b",
+            "use_tolerance",
+            "tolerance",
+            "kind_label",
+            "outcome",
+            "figure",
+            "canvas",
+            "results",
+        ):
+            self.assertTrue(hasattr(tab, name))
+        tab.close()
+
+
 if __name__ == "__main__":
     unittest.main()

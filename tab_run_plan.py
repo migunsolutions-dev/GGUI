@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -121,6 +122,11 @@ class TabRunPlan(QWidget):
         self._refresh_comparison()
 
     def _build(self) -> None:
+        # Size hints inside this tab (button row, metric names, the chart)
+        # must not stop the main window from narrowing. The opening width
+        # still gives every control its content width.
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         top = QHBoxLayout()
@@ -128,6 +134,9 @@ class TabRunPlan(QWidget):
         self.stage = QComboBox()
         self.stage.addItems(["1D", "2D", "3D"])
         self.stage.setCurrentText("2D")
+        self.stage.setMinimumWidth(64)
+        self.stage.setMinimumHeight(26)
+        self.stage.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         self.stage.currentTextChanged.connect(self._on_stage)
         top.addWidget(self.stage)
         self.base_label = QLabel("No base case")
@@ -138,6 +147,13 @@ class TabRunPlan(QWidget):
         top.addWidget(use_base)
         layout.addLayout(top)
 
+        self._runs_split = QSplitter(Qt.Vertical)
+        self._runs_split.setChildrenCollapsible(False)
+        self._runs_split.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        runs = QWidget()
+        runs_layout = QVBoxLayout(runs)
+        runs_layout.setContentsMargins(0, 0, 0, 0)
+
         self.table = QTableWidget(0, len(_COLUMNS))
         self.table.setHorizontalHeaderLabels(list(_COLUMNS))
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
@@ -146,7 +162,7 @@ class TabRunPlan(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(22)
         self.table.setMinimumHeight(150)
         self.table.itemChanged.connect(self._on_item_changed)
-        layout.addWidget(self.table, 2)
+        runs_layout.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
         for label, slot in (
@@ -162,20 +178,28 @@ class TabRunPlan(QWidget):
         stop.clicked.connect(self.sig_stop.emit)
         buttons.addWidget(stop)
         buttons.addStretch(1)
-        layout.addLayout(buttons)
+        self._more_toggle = QPushButton("▸ More AMR settings")
+        self._more_toggle.setCheckable(True)
+        self._more_toggle.setChecked(False)
+        self._more_toggle.toggled.connect(self._on_more_toggled)
+        buttons.addWidget(self._more_toggle)
+        runs_layout.addLayout(buttons)
 
-        more = QGroupBox("More AMR settings")
+        self._more_box = QGroupBox("More AMR settings")
         # The AMR row's size hint is wider than the window may shrink to.
         # Ignore that hint so the top-level window can narrow; at the opening
         # width the row still receives the full content width.
-        more.setMinimumWidth(0)
-        more.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        grid = QGridLayout(more)
+        self._more_box.setMinimumWidth(0)
+        self._more_box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._more_box.setVisible(False)
+        grid = QGridLayout(self._more_box)
         self.refine_threshold = self._spin(0.1, 1.0)
         self.unrefine_threshold = self._spin(0.1, 1.0)
         self.max_cells = QSpinBox()
         self.max_cells.setRange(1, 2_000_000_000)
         self.max_cells.setValue(200_000_000)
+        for spin in (self.refine_threshold, self.unrefine_threshold, self.max_cells):
+            spin.setMinimumHeight(26)
         grid.addWidget(QLabel("Refine threshold"), 0, 0)
         grid.addWidget(self.refine_threshold, 0, 1)
         grid.addWidget(QLabel("Unrefine threshold"), 0, 2)
@@ -185,49 +209,62 @@ class TabRunPlan(QWidget):
         self.refine_threshold.editingFinished.connect(self._apply_more)
         self.unrefine_threshold.editingFinished.connect(self._apply_more)
         self.max_cells.editingFinished.connect(self._apply_more)
-        layout.addWidget(more)
+        runs_layout.addWidget(self._more_box)
+        self._runs_split.addWidget(runs)
 
-        lower = QSplitter(Qt.Vertical)
-        controls = QWidget()
-        controls_layout = QHBoxLayout(controls)
-        controls_layout.setContentsMargins(0, 0, 0, 0)
-        self.gauges = QTableWidget(0, 3)
-        self.gauges.setHorizontalHeaderLabels(["Gauge", "Distance [m]", "Line"])
-        self.gauges.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.gauges.itemSelectionChanged.connect(self._on_gauge_selection)
-        controls_layout.addWidget(self.gauges, 1)
-        side = QVBoxLayout()
-        side.addWidget(QLabel("Metric"))
+        self._analysis_split = QSplitter(Qt.Horizontal)
+        self._analysis_split.setChildrenCollapsible(False)
+        left = QWidget()
+        left.setMinimumWidth(260)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(4)
+        left_layout.addWidget(QLabel("Metric"))
         self.metric = QComboBox()
         for label, key in METRIC_LABELS:
             self.metric.addItem(label, key)
         self.metric.currentIndexChanged.connect(self._on_metric)
-        side.addWidget(self.metric)
-        side.addWidget(QLabel("Reference run A"))
+        self._fit_control(self.metric)
+        left_layout.addWidget(self.metric)
+        left_layout.addWidget(QLabel("Reference run A"))
         self.run_a = QComboBox()
         self.run_b = QComboBox()
         self.run_a.currentIndexChanged.connect(self._on_reference_changed)
         self.run_b.currentIndexChanged.connect(self._on_reference_changed)
-        side.addWidget(self.run_a)
-        side.addWidget(QLabel("Comparison run B"))
-        side.addWidget(self.run_b)
+        self._fit_control(self.run_a)
+        self._fit_control(self.run_b)
+        left_layout.addWidget(self.run_a)
+        left_layout.addWidget(QLabel("Comparison run B"))
+        left_layout.addWidget(self.run_b)
+        tol_row = QHBoxLayout()
+        tol_row.setContentsMargins(0, 0, 0, 0)
         self.use_tolerance = QCheckBox("Tolerance")
         self.tolerance = self._spin(5.0, 1000.0)
         self.tolerance.setSuffix(" %")
+        self._fit_control(self.tolerance)
         self.use_tolerance.toggled.connect(self._on_tolerance)
         self.tolerance.editingFinished.connect(self._on_tolerance)
-        side.addWidget(self.use_tolerance)
-        side.addWidget(self.tolerance)
+        tol_row.addWidget(self.use_tolerance)
+        tol_row.addWidget(self.tolerance, 1)
+        left_layout.addLayout(tol_row)
         self.kind_label = QLabel("")
         self.kind_label.setWordWrap(True)
-        side.addWidget(self.kind_label)
+        left_layout.addWidget(self.kind_label)
         self.outcome = QLabel("")
         self.outcome.setWordWrap(True)
-        side.addWidget(self.outcome)
-        side.addStretch(1)
-        controls_layout.addLayout(side)
-        lower.addWidget(controls)
+        left_layout.addWidget(self.outcome)
+        self.gauges = QTableWidget(0, 3)
+        self.gauges.setHorizontalHeaderLabels(["Gauge", "Distance [m]", "Line"])
+        self.gauges.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.gauges.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.gauges.verticalHeader().setDefaultSectionSize(22)
+        self.gauges.setMinimumHeight(110)
+        self.gauges.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.gauges.itemSelectionChanged.connect(self._on_gauge_selection)
+        left_layout.addWidget(self.gauges, 1)
+        self._analysis_split.addWidget(left)
 
+        self._analysis_tabs = QTabWidget()
         plot_host = QWidget()
         plot_layout = QVBoxLayout(plot_host)
         plot_layout.setContentsMargins(0, 0, 0, 0)
@@ -236,17 +273,48 @@ class TabRunPlan(QWidget):
         if FigureCanvasQTAgg is not None:
             self.figure = Figure(figsize=(7, 3))
             self.canvas = FigureCanvasQTAgg(self.figure)
-            plot_layout.addWidget(self.canvas)
+            self.canvas.setMinimumHeight(220)
+            self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            plot_layout.addWidget(self.canvas, 1)
         else:
             self.figure = None
             self.canvas = None
             plot_layout.addWidget(QLabel("Plot unavailable"))
-        lower.addWidget(plot_host)
-
+        self._analysis_tabs.addTab(plot_host, "Plot")
         self.results = QTableWidget(0, 1)
-        lower.addWidget(self.results)
-        layout.addWidget(lower, 3)
+        self.results.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._analysis_tabs.addTab(self.results, "Results Table")
+        self._analysis_tabs.setCurrentIndex(0)
+        self._analysis_split.addWidget(self._analysis_tabs)
+        self._analysis_split.setStretchFactor(0, 28)
+        self._analysis_split.setStretchFactor(1, 68)
+        self._analysis_split.setSizes([280, 680])
+        self._runs_split.addWidget(self._analysis_split)
+        self._runs_split.setStretchFactor(0, 1)
+        self._runs_split.setStretchFactor(1, 2)
+        self._runs_split.setSizes([220, 440])
+        layout.addWidget(self._runs_split, 1)
+        self._split_sizes_applied = False
         self.table.itemSelectionChanged.connect(self._load_more_from_selection)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._split_sizes_applied:
+            return
+        self._split_sizes_applied = True
+        QTimer.singleShot(0, self._apply_initial_split_sizes)
+
+    def _apply_initial_split_sizes(self) -> None:
+        self._runs_split.setSizes([220, 440])
+        self._analysis_split.setSizes([280, 680])
+
+    def _on_more_toggled(self, checked: bool) -> None:
+        self._more_box.setVisible(checked)
+        self._more_toggle.setText("▾ More AMR settings" if checked else "▸ More AMR settings")
+
+    def _fit_control(self, widget) -> None:
+        widget.setMinimumHeight(26)
+        widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def _spin(self, value: float, upper: float) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
