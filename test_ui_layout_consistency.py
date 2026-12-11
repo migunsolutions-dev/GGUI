@@ -408,7 +408,7 @@ class TestUILayoutConsistency(unittest.TestCase):
             # space that primary titles remain fully readable.
             texts = [win.tabs.tabText(i) for i in range(win.tabs.count())]
             self.assertTrue(any(t == "General 3D" for t in texts))
-            self.assertTrue(any(t == "Time History Viewer" for t in texts))
+            self.assertTrue(any(t == "Time-History Viewer" for t in texts))
             tb = win._main_toolbar
             self.assertIsInstance(tb, QToolBar)
             self.assertGreaterEqual(len(tb.actions()), 6)
